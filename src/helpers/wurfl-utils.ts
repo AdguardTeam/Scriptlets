@@ -1,4 +1,9 @@
 /**
+ * Form factor of WURFL.js Lite, i.e. `WURFL.form_factor`.
+ */
+export type WurflFormFactor = 'Desktop' | 'Smartphone' | 'Tablet' | 'Other Mobile' | 'Smart-TV' | 'Robot';
+
+/**
  * Device of WURFL.js Lite, i.e. its `WURFL` object.
  */
 export type WurflDevice = {
@@ -10,7 +15,7 @@ export type WurflDevice = {
     /**
      * Form factor, e.g. `Desktop`, `Smartphone`, `Tablet`, `Other Mobile`, i.e. an iPod touch, `Smart-TV` or `Robot`.
      */
-    form_factor: string;
+    form_factor: WurflFormFactor;
 
     /**
      * Whether the device is a mobile one, i.e. a smartphone, a tablet or an iPod touch, as by the service.
