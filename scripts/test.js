@@ -1,15 +1,7 @@
 import { program } from 'commander';
 import { open } from 'openurl';
 
-import { buildScriptlets, buildScriptletsList } from './build-scriptlets';
-import { buildScriptletsFunc } from './build-funcs';
-import { buildRedirectsMap } from './build-redirects-map';
-import {
-    buildClick2Load,
-    buildRedirectsFiles,
-    buildRedirectsList,
-    prebuildRedirects,
-} from './build-redirects';
+import { allBuildTestTasks, redirectsBuildTasks, scriptletsBuildTasks } from './test-tasks';
 import { buildTests } from './build-tests';
 import { generateHtmlTestFilename, runTasks } from './helpers';
 import { runQunitTests } from '../tests/index';
@@ -17,10 +9,6 @@ import { server, port, start } from '../tests/server';
 
 const SCRIPTLETS_TYPE = 'scriptlets';
 const REDIRECTS_TYPE = 'redirects';
-
-const buildScriptletsAndRedirectsLists = async () => {
-    await Promise.all([buildRedirectsList(), buildScriptletsList()]);
-};
 
 /**
  * Runs specific scriptlet or redirect test in gui mode.
@@ -34,29 +22,6 @@ const runGuiTest = async (type, name) => {
     const actualPort = await start(testServer, port);
     await open(`http://localhost:${actualPort}/${filename}`);
 };
-
-const allBuildTestTasks = [
-    buildScriptletsAndRedirectsLists,
-    buildScriptletsFunc,
-    buildClick2Load,
-    buildRedirectsMap,
-    prebuildRedirects,
-    buildRedirectsFiles,
-    buildScriptlets,
-];
-
-const scriptletsBuildTasks = [
-    buildScriptletsList,
-    buildScriptletsFunc,
-    buildScriptlets,
-];
-
-const redirectsBuildTasks = [
-    buildRedirectsList,
-    buildRedirectsMap,
-    prebuildRedirects,
-    buildRedirectsFiles,
-];
 
 const buildTasksMap = {
     [SCRIPTLETS_TYPE]: scriptletsBuildTasks,

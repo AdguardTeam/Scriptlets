@@ -176,20 +176,72 @@ regeneration during the release flow, which has no ticket number) use a
    `@scriptlet` (or `@trustedScriptlet`), `@description` and `@added unknown.`
    tags only, in this order, see rule 3 of the code guidelines in
    [AGENTS.md](AGENTS.md#ii-code-quality-standards).
-3. Add a QUnit test file at `tests/scriptlets/<name>.test.js`.
-4. Update `scripts/compatibility-table.json` with the new entry, except for
+3. Export the scriptlet function and the list of its names, the primary name
+   first, then the aliases, and set the `primaryName` property of the
+   function, and its `injections` property to the helpers which it uses, also
+   the ones which they use, see Helper injection mechanism in
+   [AGENTS.md](AGENTS.md#helper-injection-mechanism):
+
+    ```typescript
+    export const exampleNames = [
+        'example',
+        'ubo-example.js',
+    ];
+
+    // eslint-disable-next-line prefer-destructuring
+    example.primaryName = exampleNames[0];
+
+    example.injections = [
+        hit,
+    ];
+    ```
+
+   Then re-export the function in `src/scriptlets/scriptlets-list.ts`, e.g.
+   `export { example } from './example';`, and the names in
+   `src/scriptlets/scriptlets-names-list.ts`, e.g.
+   `export { exampleNames } from './example';`.
+4. Add a QUnit test file at `tests/scriptlets/<name>.test.js` and import it in
+   `tests/scriptlets/index.test.js`, which `pnpm lint:test-lists` checks.
+5. Update `scripts/compatibility-table.json` with the new entry, except for
    a trusted scriptlet.
-5. Run `pnpm test:qunit scriptlets --name <name>` to verify.
-6. Run `pnpm wiki` to regenerate the wiki documentation.
+6. Run `pnpm test:qunit scriptlets --name <name>` to verify.
+7. Run `pnpm wiki` to regenerate the wiki documentation.
 
 ### Adding a New Redirect Resource
 
 1. Run `/sdd-spec <redirect description>` then `/sdd-plan`.
-2. Create the source file in `src/redirects/` and a YAML manifest alongside it.
-3. Add a QUnit test file at `tests/redirects/<name>.test.js`.
-4. Update `scripts/compatibility-table.json` with the new entry.
-5. Run `pnpm test:qunit redirects --name <name>` to verify.
-6. Run `pnpm wiki` to regenerate the wiki documentation.
+2. For a redirect with code, create `src/redirects/<name>.ts` with a JSDoc
+   header which has the `@redirect`, `@description` and `@added unknown.` tags
+   only, in this order, see rule 3 of the code guidelines in
+   [AGENTS.md](AGENTS.md#ii-code-quality-standards). Export the redirect
+   function and the list of its names, and set its `primaryName` and
+   `injections` properties, as for a scriptlet, see
+   [Adding a New Scriptlet](#adding-a-new-scriptlet), e.g.
+   `Example.primaryName = ExampleNames[0];` and
+   `Example.injections = [hit];`. Then re-export the function in
+   `src/redirects/redirects-list.js` and the names in
+   `src/redirects/redirects-names-list.js`. Such a redirect has no YAML
+   manifest. If it is also a scriptlet, add `src/scriptlets/<name>.ts` which
+   re-exports the function and the names with a `@scriptlet` header, re-export
+   them in `src/scriptlets/scriptlets-list.ts` and
+   `src/scriptlets/scriptlets-names-list.ts`, add its test to
+   `tests/scriptlets/` and import it in `tests/scriptlets/index.test.js`, and
+   add its entry to the scriptlets section of
+   `scripts/compatibility-table.json` as well.
+3. For a static redirect, e.g. an image or an empty file, add its entry to
+   `src/redirects/static-redirects.yml`. For a blocking redirect, e.g.
+   `click2load.html`, add its entry to `src/redirects/blocking-redirects.yml`
+   and its HTML template and script to `src/redirects/blocking-redirects/`,
+   and build them as `click2load` is built, i.e. add a config as
+   `click2LoadConfig` of `rollup.config.js`, which builds the script into
+   `tmp/` and the HTML with the inlined script into `dist/redirect-files/`,
+   and run it in `buildClick2Load()` of `scripts/build-redirects.js`, as
+   `getBlockingRedirects()` reads both files.
+4. Add a QUnit test file at `tests/redirects/<name>.test.js` and import it in
+   `tests/redirects/index.test.js`, which `pnpm lint:test-lists` checks.
+5. Update `scripts/compatibility-table.json` with the new entry.
+6. Run `pnpm test:qunit redirects --name <name>` to verify.
+7. Run `pnpm wiki` to regenerate the wiki documentation.
 
 ### Updating Wiki Documentation
 
