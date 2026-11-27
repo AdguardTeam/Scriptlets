@@ -21,7 +21,11 @@ import {
 const VERSION_ADDED_REGEXP = /^(v\d+\.\d+\.\d+|unknown)\.?$/;
 
 describe('JSDoc comments of scriptlets and redirects for the wiki', () => {
-    const lists: [string, string[], string][] = [
+    const lists: [
+        title: string,
+        filenames: string[],
+        relativeDirPath: string,
+    ][] = [
         ['scriptlets', scriptletsFilenames, SCRIPTLETS_SRC_RELATIVE_DIR_PATH],
         ['trusted scriptlets', trustedScriptletsFilenames, SCRIPTLETS_SRC_RELATIVE_DIR_PATH],
         ['redirects', redirectsFilenames, REDIRECTS_SRC_RELATIVE_DIR_PATH],
