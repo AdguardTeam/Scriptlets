@@ -35,6 +35,10 @@ const afterEach = () => {
     }
     stopWatching = [];
     window.setTimeout = nativeSetTimeout;
+    // callbacks of the JSONP requests of the tests
+    Object.keys(window)
+        .filter((key) => key.indexOf('cXJsonpCB') === 0)
+        .forEach((key) => clearGlobalProps(key));
     clearGlobalProps('hit', '__debug', 'cX');
 };
 
@@ -107,4 +111,76 @@ test('Shows a widget of an element named after it', async (assert) => {
         window.fetch = nativeFetch;
         target.remove();
     }
+});
+
+test('Logs a failed search request', async (assert) => {
+    runScriptlet(name);
+    const searchUrl = 'https://api.cxense.com/document/search?callback={{callback}}&json=%7B%7D';
+    const nativeFetch = window.fetch;
+    // eslint-disable-next-line no-console
+    const nativeLog = console.log;
+    const logs = [];
+    // the message of the parser of this browser, which differs between browsers
+    let parseMessage = '';
+    try {
+        JSON.parse('<html>');
+    } catch (e) {
+        parseMessage = e.message;
+    }
+    // eslint-disable-next-line no-console
+    console.log = (...args) => logs.push(args.join(' '));
+    try {
+        // a network error, e.g. a blocked request, a response which is not JSON, and `fetch()` which throws
+        window.fetch = () => Promise.reject(new TypeError('Failed to fetch'));
+        window.cX.jsonpRequest(searchUrl, () => {});
+        window.fetch = () => Promise.resolve(new Response('<html>'));
+        window.cX.jsonpRequest(searchUrl, () => {});
+        window.fetch = () => {
+            throw new Error('fetch of the page');
+        };
+        window.cX.jsonpRequest(searchUrl, () => {});
+        await sleep(20);
+
+        // `console.log()` of the page which throws does not change the failed request
+        // eslint-disable-next-line no-console
+        console.log = () => {
+            throw new Error('log of the page');
+        };
+        assert.strictEqual(window.cX.jsonpRequest(searchUrl, () => {}), undefined, 'jsonpRequest() does not throw');
+    } finally {
+        window.fetch = nativeFetch;
+        // eslint-disable-next-line no-console
+        console.log = nativeLog;
+    }
+    const failures = logs.filter((log) => log.includes('Search request failed'));
+    assert.strictEqual(failures.length, 3, 'each failure is logged');
+    // the one of `fetch()` which throws is logged at once, the others when the request fails
+    const isLogged = (message) => message !== '' && failures.some((log) => log.includes(message));
+    assert.true(isLogged('Failed to fetch'), 'with the error of the request');
+    assert.true(isLogged(parseMessage), 'with the error of the parser');
+    assert.true(isLogged('fetch of the page'), 'with the error of fetch()');
+});
+
+test('Reads no error of a failed search request without verbose', async (assert) => {
+    runScriptlet(name, [], false);
+    const nativeFetch = window.fetch;
+    let reads = 0;
+    const error = {
+        get message() {
+            reads += 1;
+            return 'error of the page';
+        },
+    };
+    try {
+        window.fetch = () => {
+            throw error;
+        };
+        window.cX.jsonpRequest('https://api.cxense.com/document/search?callback={{callback}}&json=%7B%7D');
+        window.fetch = () => Promise.reject(error);
+        window.cX.jsonpRequest('https://api.cxense.com/document/search?callback={{callback}}&json=%7B%7D');
+        await sleep(20);
+    } finally {
+        window.fetch = nativeFetch;
+    }
+    assert.strictEqual(reads, 0, 'the message of the error is not read');
 });

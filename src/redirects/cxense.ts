@@ -575,6 +575,23 @@ export function Cxense(source: Source) {
                 return;
             }
             const { callbackName } = request;
+            /**
+             * Logs a failed search request, only for a rule with `verbose`, so that the error, e.g. its `message`,
+             * is not read otherwise, and so that an error of logging, e.g. of `console.log()` of the page,
+             * does not change the failed request.
+             *
+             * @param e Error of the request.
+             */
+            const logFailure = (e: unknown) => {
+                if (!source.verbose) {
+                    return;
+                }
+                try {
+                    logMessage(source, `Search request failed: ${getThrownValueMessage(e)}`);
+                } catch (error) {
+                    // ignore
+                }
+            };
             try {
                 // a redirect is an error, so that the response is always of the search of Cxense
                 w.fetch(request.url, { credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error' })
@@ -587,11 +604,11 @@ export function Cxense(source: Source) {
                         const respond = w[callbackName];
                         runProtected(() => respond(data), []);
                     }))
-                    .catch(() => {
-                        // as a failed request: the callback is called only after its timeout
-                    });
+                    // as a failed request: the callback is called only after its timeout
+                    .catch(logFailure);
             } catch (e) {
                 // e.g. `fetch()` replaced by the page; as a failed request
+                logFailure(e);
             }
         };
 
