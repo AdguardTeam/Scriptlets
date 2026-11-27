@@ -6,6 +6,7 @@ import {
     getRedirectsInstance,
     recordPageEffects,
     sleep,
+    stubReadyState,
 } from '../helpers';
 
 const { test, module } = QUnit;
@@ -1495,7 +1496,7 @@ test('Watches until 10 seconds after the load event of a page which is still loa
         }
         return nativeAddEventListener.call(this, type, listener, ...rest);
     };
-    Object.defineProperty(document, 'readyState', { configurable: true, get: () => 'loading' });
+    const restoreReadyState = stubReadyState('loading');
     try {
         runRedirect();
         assert.strictEqual(loadListeners.length, 1, 'load event is awaited');
@@ -1510,7 +1511,7 @@ test('Watches until 10 seconds after the load event of a page which is still loa
         await waitForWidgets();
         assert.strictEqual(getWidgetLinks(second).length, 1, 'widget is shown after the page is loaded');
     } finally {
-        delete document.readyState;
+        restoreReadyState();
         window.addEventListener = nativeAddEventListener;
         fetchMock.restore();
     }

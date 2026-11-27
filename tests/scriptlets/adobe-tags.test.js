@@ -1,5 +1,10 @@
 /* eslint-disable no-underscore-dangle */
-import { clearGlobalProps, runScriptlet, trackPageWatchers } from '../helpers';
+import {
+    clearGlobalProps,
+    runScriptlet,
+    stubReadyState,
+    trackPageWatchers,
+} from '../helpers';
 
 const { test, module } = QUnit;
 const name = 'adobe-tags';
@@ -43,7 +48,6 @@ const afterEach = () => {
     if (style) {
         style.remove();
     }
-    delete document.readyState;
 };
 
 module(name, { beforeEach, afterEach });
@@ -60,9 +64,12 @@ test('Installs _satellite and the libraries', (assert) => {
 
 test('Removes the prehiding style of the Web SDK added after the scriptlet', async (assert) => {
     // at document start, before the prehiding snippet of the page
-    Object.defineProperty(document, 'readyState', { configurable: true, get: () => 'loading' });
-    runScriptlet(name);
-    delete document.readyState;
+    const restoreReadyState = stubReadyState('loading');
+    try {
+        runScriptlet(name);
+    } finally {
+        restoreReadyState();
+    }
 
     const style = document.createElement('style');
     style.id = 'alloy-prehiding';

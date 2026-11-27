@@ -4,6 +4,7 @@ import {
     evalWrapper,
     getRedirectsInstance,
     recordPageEffects,
+    stubReadyState,
 } from '../helpers';
 
 const { test, module } = QUnit;
@@ -127,7 +128,7 @@ test('Dispatches the events at DOMContentLoaded while the document is being load
         }
         return nativeAddEventListener.call(this, type, listener, ...rest);
     };
-    Object.defineProperty(document, 'readyState', { configurable: true, get: () => 'loading' });
+    const restoreReadyState = stubReadyState('loading');
     let recorder;
     try {
         // as the scriptlet, run before the page
@@ -147,7 +148,7 @@ test('Dispatches the events at DOMContentLoaded while the document is being load
         if (recorder) {
             recorder.stop();
         }
-        delete document.readyState;
+        restoreReadyState();
         document.addEventListener = nativeAddEventListener;
     }
 });

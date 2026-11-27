@@ -1,5 +1,5 @@
 /* eslint-disable no-underscore-dangle */
-import { clearGlobalProps, runScriptlet } from '../helpers';
+import { clearGlobalProps, runScriptlet, stubReadyState } from '../helpers';
 
 const { test, module } = QUnit;
 const name = 'chartbeat';
@@ -55,12 +55,12 @@ test('Fires hit for styles which the page adds later, also for the real script',
         }
         return nativeAddEventListener.call(this, type, listener, ...rest);
     };
-    Object.defineProperty(document, 'readyState', { configurable: true, get: () => 'loading' });
+    const restoreReadyState = stubReadyState('loading');
     const done = assert.async();
     try {
         runScriptlet(name);
     } finally {
-        delete document.readyState;
+        restoreReadyState();
         window.addEventListener = nativeAddEventListener;
     }
     assert.strictEqual(window.hit, undefined, 'hit function not fired without styles');

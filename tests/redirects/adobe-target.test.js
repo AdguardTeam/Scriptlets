@@ -5,6 +5,7 @@ import {
     getRedirectsInstance,
     recordPageEffects,
     sleep,
+    stubReadyState,
     trackPageWatchers,
 } from '../helpers';
 
@@ -49,7 +50,6 @@ const afterEach = () => {
             style.remove();
         }
     });
-    delete document.readyState;
 };
 
 module(name, { before, beforeEach, afterEach });
@@ -444,9 +444,12 @@ test('Dispatches the events of a page load once the document is parsed, if it is
     const recorder = recordEvents();
     try {
         // as at document start, when the scriptlet runs before the inline scripts of the page
-        Object.defineProperty(document, 'readyState', { configurable: true, get: () => 'loading' });
-        runRedirect();
-        delete document.readyState;
+        const restoreReadyState = stubReadyState('loading');
+        try {
+            runRedirect();
+        } finally {
+            restoreReadyState();
+        }
         await sleep(20);
         const beforeParsed = recorder.events.map((event) => event.type);
         // e.g. a listener of an inline script, added after the scriptlet
@@ -471,9 +474,12 @@ test('Calls before the startup events are completed after them, as at.js runs be
     const recorder = recordEvents();
     const calls = [];
     try {
-        Object.defineProperty(document, 'readyState', { configurable: true, get: () => 'loading' });
-        runRedirect();
-        delete document.readyState;
+        const restoreReadyState = stubReadyState('loading');
+        try {
+            runRedirect();
+        } finally {
+            restoreReadyState();
+        }
         // e.g. a page which adds its listener of the request results in the listener of `at-library-loaded`
         document.addEventListener('at-library-loaded', () => {
             document.addEventListener('at-request-succeeded', (event) => {
@@ -521,9 +527,12 @@ test('No startup events if at.js of the page replaces the mock before they are d
     const recorder = recordEvents();
     const calls = [];
     try {
-        Object.defineProperty(document, 'readyState', { configurable: true, get: () => 'loading' });
-        runRedirect();
-        delete document.readyState;
+        const restoreReadyState = stubReadyState('loading');
+        try {
+            runRedirect();
+        } finally {
+            restoreReadyState();
+        }
         // a call of the page to the mock, and its options changed before the result, as at.js reads the callback then
         const options = { mbox: 'early', success: () => calls.push('replaced success') };
         window.adobe.target.getOffer(options);
@@ -573,9 +582,12 @@ test('Removes all prehiding styles of an id, e.g. of a snippet run twice', (asse
 
 test('Removes prehiding styles added later, until the page has loaded', async (assert) => {
     // as at document start, when the scriptlet runs before the prehiding snippet
-    Object.defineProperty(document, 'readyState', { configurable: true, get: () => 'loading' });
-    runRedirect();
-    delete document.readyState;
+    const restoreReadyState = stubReadyState('loading');
+    try {
+        runRedirect();
+    } finally {
+        restoreReadyState();
+    }
 
     addPrehidingStyle('at-body-style');
     addPrehidingStyle('alloy-prehiding');

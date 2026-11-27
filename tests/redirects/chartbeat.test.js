@@ -4,6 +4,7 @@ import {
     evalWrapper,
     getRedirectsInstance,
     recordPageEffects,
+    stubReadyState,
 } from '../helpers';
 
 const { test, module } = QUnit;
@@ -149,7 +150,7 @@ test('Removes the styles which the page adds until it is loaded', (assert) => {
         }
         return nativeAddEventListener.call(this, type, listener, ...rest);
     };
-    Object.defineProperty(document, 'readyState', { configurable: true, get: () => 'loading' });
+    const restoreReadyState = stubReadyState('loading');
     const done = assert.async();
     try {
         // as the scriptlet, before the snippet of the page
@@ -166,7 +167,7 @@ test('Removes the styles which the page adds until it is loaded', (assert) => {
             }, 20);
         }, 20);
     } finally {
-        delete document.readyState;
+        restoreReadyState();
         window.addEventListener = nativeAddEventListener;
     }
 });
@@ -264,7 +265,7 @@ test('Shows images hidden by the snippet of image testing, before the snippet', 
         }
         return nativeAddEventListener.call(this, type, listener, ...rest);
     };
-    Object.defineProperty(document, 'readyState', { configurable: true, get: () => 'loading' });
+    const restoreReadyState = stubReadyState('loading');
     const done = assert.async();
     try {
         // as the scriptlet, run before the snippet and before the article is in the page
@@ -292,7 +293,7 @@ test('Shows images hidden by the snippet of image testing, before the snippet', 
             }, 20);
         }, 20);
     } finally {
-        delete document.readyState;
+        restoreReadyState();
         window.addEventListener = nativeAddEventListener;
     }
 });

@@ -751,6 +751,12 @@ Project-specific rules:
   assert that `getRecords()` of the recorder returns only what is expected,
   e.g. an empty array, and call its `stop()` in `finally`.
 
+- Tests which run a resource as at document start, i.e. with
+  `document.readyState` of `loading`, SHOULD set it with `stubReadyState()`
+  from `tests/helpers.js` and call the function which it returns in `finally`,
+  e.g. right after the resource has run, instead of defining and deleting the
+  property themselves.
+
 - Behavior which depends on the order of calls of the page, e.g. the opt-in
   service of `adobe-tags`, whose storage the page may enable before or after
   its other calls, SHOULD be defined by one rule and tested by enumerating

@@ -444,6 +444,31 @@ export const trackPageWatchers = () => {
 };
 
 /**
+ * Sets `document.readyState` of the page to a state, e.g. `loading`, as at document start, when a scriptlet runs
+ * before the page, and returns a function which restores it, once, e.g. in `finally`.
+ *
+ * @param {string} state State of the document, i.e. `loading`, `interactive` or `complete`.
+ * @returns {Function} Function which restores the state of the document.
+ */
+export const stubReadyState = (state) => {
+    const original = Object.getOwnPropertyDescriptor(document, 'readyState');
+    Object.defineProperty(document, 'readyState', { configurable: true, get: () => state });
+    let isRestored = false;
+    return () => {
+        if (isRestored) {
+            return;
+        }
+        isRestored = true;
+        if (original) {
+            Object.defineProperty(document, 'readyState', original);
+        } else {
+            // the getter of the prototype
+            delete document.readyState;
+        }
+    };
+};
+
+/**
  * Records what a resource which must not track the visitor does on the page while a test runs, until it is stopped:
  * requests, i.e. `fetch()`, `XMLHttpRequest`, `navigator.sendBeacon()` and `Image`, which are not sent, cookies
  * and storage items, which are not set, created elements, nodes added to or removed from the page outside

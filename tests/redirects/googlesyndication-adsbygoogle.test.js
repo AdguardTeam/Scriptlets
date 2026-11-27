@@ -1,8 +1,9 @@
 import {
     clearGlobalProps,
-    getRedirectsInstance,
     evalWrapper,
+    getRedirectsInstance,
     sleep,
+    stubReadyState,
 } from '../helpers';
 
 const { test, module } = QUnit;
@@ -223,11 +224,11 @@ test('Sets the status attributes of a filled placeholder, as AdSense', async (as
 
 test('Fills placeholders once the document is parsed, e.g. as a scriptlet', (assert) => {
     // as a scriptlet, the resource is run before the placeholders of the page are parsed
-    Object.defineProperty(document, 'readyState', { configurable: true, get: () => 'loading' });
+    const restoreReadyState = stubReadyState('loading');
     try {
         evalWrapper(redirects.getRedirect(name).content);
     } finally {
-        delete document.readyState;
+        restoreReadyState();
     }
     const ad = createAdElement();
     assert.strictEqual(ad.querySelectorAll('iframe').length, 0, 'not filled before DOMContentLoaded');

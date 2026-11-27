@@ -5,6 +5,7 @@ import {
     getRedirectsInstance,
     recordPageEffects,
     sleep,
+    stubReadyState,
     trackPageWatchers,
 } from '../helpers';
 
@@ -1024,12 +1025,12 @@ test('Dispatches Kameleoon::Loaded and Kameleoon::Started once the document is p
         }
         return nativeAddEventListener.call(this, type, callback, ...rest);
     };
-    Object.defineProperty(document, 'readyState', { configurable: true, get: () => 'loading' });
+    const restoreReadyState = stubReadyState('loading');
     window.kameleoonStartLoadTime = Date.now() - 100;
     try {
         runRedirect();
     } finally {
-        delete document.readyState;
+        restoreReadyState();
         document.addEventListener = nativeAddEventListener;
     }
     // as the page, after the scriptlet
