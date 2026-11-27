@@ -748,7 +748,7 @@ test('Shows widgets requested with other methods and with queued commands', asyn
             Pushed: WIDGET_4,
             List: WIDGET_2,
         }, 'each element shows its widget');
-        assert.strictEqual(fetchMock.calls.length, ids.length, 'one request for each element');
+        assert.strictEqual(fetchMock.calls.length, 4, 'one request for each widget, also of many elements');
         assert.strictEqual(targets.List.firstElementChild.tagName, 'LI', 'list item is added to a list element');
         assert.strictEqual(targets.List.children.length, 1, 'one list item');
 
@@ -820,14 +820,14 @@ test('Shows widgets of empty elements named after them, also of the ones added l
         // the page empties its element later
         notEmpty.textContent = '';
         await waitForWidgets();
-        assert.strictEqual(fetchMock.calls.length, 5, 'widget of the emptied element is requested');
-        assert.strictEqual(getWidgetLinks(notEmpty).length, 1, 'widget in the emptied element');
+        assert.strictEqual(fetchMock.calls.length, 4, 'widget of the emptied element is not requested again');
+        assert.strictEqual(getWidgetLinks(notEmpty).length, 1, 'widget in the emptied element, of the same response');
 
         // other changes of the page do not request the widgets again
         first.textContent = '';
         addElement('cxenseTestUnrelated');
         await waitForWidgets();
-        assert.strictEqual(fetchMock.calls.length, 5, 'each widget is requested once');
+        assert.strictEqual(fetchMock.calls.length, 4, 'each widget is requested once');
         assert.strictEqual(first.childNodes.length, 0, 'widget which the page has removed is not shown again');
     } finally {
         fetchMock.restore();
@@ -1400,13 +1400,56 @@ test('Skips sponsored and other items, and changes nothing if no item is left', 
         );
         assert.strictEqual(sponsored.childNodes.length, 0, 'element of a widget with no items left is not changed');
         assert.strictEqual(called.innerHTML, '<p>Loading</p>', 'content of the requested element is kept');
-        assert.strictEqual(fetchMock.calls.length, 3, 'one request for each element');
+        assert.strictEqual(fetchMock.calls.length, 2, 'one request for each widget, also of two elements');
 
         // changes of the page, and the same calls, do not request them again
         addElement('cxenseTestUnrelated');
         window.cX.CCE.run({ widgetId: WIDGET_2, targetElementId: 'cxenseTestSponsored' });
         await waitForWidgets();
-        assert.strictEqual(fetchMock.calls.length, 3, 'widgets with no items left are not requested again');
+        assert.strictEqual(fetchMock.calls.length, 2, 'widgets with no items left are not requested again');
+    } finally {
+        fetchMock.restore();
+    }
+});
+
+test('Requests a widget once, also if the page renders its element again', async (assert) => {
+    // the parsed response, which is kept by the test, so that it can be changed after the widget is shown
+    const parsed = widgetData([widgetItem(1)]);
+    const responses = {
+        [WIDGET_1]: () => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(parsed) }),
+        // no item to be shown
+        [WIDGET_2]: () => jsonResponse(widgetData([])),
+        // a failed request
+        [WIDGET_3]: () => new Response('', { status: 500 }),
+    };
+    const fetchMock = mockFetch((url) => responses[getWidgetIdOfUrl(url)]());
+    const ids = [WIDGET_1, WIDGET_2, WIDGET_3];
+    let elements = ids.map((widgetId) => addElement(`cx_${widgetId}`));
+    try {
+        runRedirect();
+        await waitForWidgets();
+        assert.strictEqual(getWidgetLinks(elements[0]).length, 1, 'widget is shown');
+        // the response is not kept as it is, but only the fields of its items which are shown
+        parsed.items[0].title = 'Changed title';
+        // e.g. the page renders its part again, with new elements of the same ids
+        elements.forEach((element) => element.remove());
+        elements = ids.map((widgetId) => addElement(`cx_${widgetId}`));
+        await waitForWidgets();
+        assert.deepEqual(
+            fetchMock.calls.map((call) => getWidgetIdOfUrl(call.url)).sort(),
+            ids.slice().sort(),
+            'each widget is requested once, also after an empty response or a failed request',
+        );
+        assert.deepEqual(
+            getWidgetLinks(elements[0]).map((link) => link.text),
+            ['Article 1'],
+            'widget is shown in the new element, from the fields kept from the response',
+        );
+        assert.deepEqual(
+            [elements[1].childNodes.length, elements[2].childNodes.length],
+            [0, 0],
+            'the elements of the other widgets are not changed',
+        );
     } finally {
         fetchMock.restore();
     }

@@ -1,5 +1,6 @@
 import {
     getCxenseSearchRequest,
+    getCxenseWidgetData,
     getCxenseWidgetItems,
     getThrownValueMessage,
     hit,
@@ -612,8 +613,12 @@ export function Cxense(source: Source) {
         const MAX_PENDING_WIDGETS = 50;
         const WIDGET_SEARCH_DELAY_MS = 50;
         const WIDGET_WATCH_AFTER_LOAD_MS = 10000;
-        // widgets requested for an element: each one is requested once, also if no item is shown
+        // widgets shown for an element, i.e. placed in it or by it, each one once
         const widgetsOfElements = new WeakMap<Element, WidgetRecord[]>();
+        // responses of the widgets by their ids, with the fields of their items only, of `null` for a failed
+        // request, or `null` if it cannot be sent: each widget is requested once, also if the page renders
+        // its element again, if no item is shown, or if the request fails
+        const widgetResponses = new Map<string, Promise<unknown> | null>();
         // elements for which an error of showing a widget is logged
         const failedElements = new WeakSet<Element>();
         // widgets which the page has requested for elements which are not in the page yet
@@ -992,8 +997,52 @@ export function Cxense(source: Source) {
         };
 
         /**
-         * Requests the items of the widget by its id only, without cookies and without a referrer,
-         * and shows them for the element. It is done once for the widget and the element.
+         * Requests the items of the widget by its id only, without cookies and without a referrer, once for the widget,
+         * so a widget whose element the page renders again, e.g. a new element with the same id, is not requested
+         * again, also if the response has no item to be shown or the request has failed, e.g. as it is blocked.
+         * The response is kept once `fetch()` returns, so a `fetch()` of the page which itself requests the same widget
+         * for another element while it is called, e.g. by `cX.CCE.run()`, makes another request for it.
+         *
+         * @param widgetId Id of the widget, 40 hexadecimal digits.
+         * @returns Promise of the data of the response, or of `null` if the request has failed, or `null`
+         * if it cannot be sent, e.g. as `fetch()` throws, which are logged.
+         */
+        const fetchWidget = (widgetId: string): Promise<unknown> | null => {
+            if (widgetResponses.has(widgetId)) {
+                return widgetResponses.get(widgetId) || null;
+            }
+            const onError = (e: unknown) => {
+                logMessage(source, `Widget ${widgetId} is not shown: ${getThrownValueMessage(e)}`);
+                return null;
+            };
+            let response: Promise<unknown> | null = null;
+            try {
+                // the JSON is not built by `JSON.stringify()`, so that the URL is always the documented one
+                const json = encodeURIComponent(`{"widgetId":"${widgetId}"}`);
+                response = w.fetch(`https://api.cxense.com/public/widget/data?json=${json}`, {
+                    credentials: 'omit',
+                    referrerPolicy: 'no-referrer',
+                    redirect: 'error',
+                })
+                    .then((result: Response) => {
+                        if (!result.ok) {
+                            logMessage(source, `Widget ${widgetId} is not shown: status ${result.status}`);
+                            return null;
+                        }
+                        return result.json();
+                    })
+                    // only the fields of the items which are shown are kept, see `getCxenseWidgetData()`
+                    .then((data: unknown) => (data === null ? null : getCxenseWidgetData(data)))
+                    .catch(onError);
+            } catch (e) {
+                onError(e);
+            }
+            widgetResponses.set(widgetId, response);
+            return response;
+        };
+
+        /**
+         * Shows the items of the widget for the element, see `fetchWidget()`, once for the widget and the element.
          * Nothing is changed if the request fails, e.g. if it is blocked, or if no item is to be shown.
          * A widget which the page requests for an element in which it has been found as an empty element
          * named after the widget is moved to the place which the page requests, without a new request.
@@ -1058,39 +1107,26 @@ export function Cxense(source: Source) {
             if (!getWidgetContainer(target, place)) {
                 return;
             }
-            const onError = (e: unknown) => {
-                logMessage(source, `Widget ${widgetId} is not shown: ${getThrownValueMessage(e)}`);
-            };
-            try {
-                // the JSON is not built by `JSON.stringify()`, so that the URL is always the documented one
-                const json = encodeURIComponent(`{"widgetId":"${widgetId}"}`);
-                w.fetch(`https://api.cxense.com/public/widget/data?json=${json}`, {
-                    credentials: 'omit',
-                    referrerPolicy: 'no-referrer',
-                    redirect: 'error',
-                })
-                    .then((response: Response) => {
-                        if (!response.ok) {
-                            logMessage(source, `Widget ${widgetId} is not shown: status ${response.status}`);
-                            return null;
-                        }
-                        return response.json();
-                    })
-                    .then((data: unknown) => {
-                        if (data === null) {
-                            return;
-                        }
-                        const items = getCxenseWidgetItems(data, w.location.href, getPageImageHosts());
-                        if (items.length > 0) {
-                            record.host = createWidget(items);
-                            // at the place of the record, which may have been changed meanwhile
-                            placeWidget(target, record);
-                        }
-                    })
-                    .catch(onError);
-            } catch (e) {
-                onError(e);
+            const response = fetchWidget(widgetId);
+            if (!response) {
+                return;
             }
+            response
+                .then((data: unknown) => {
+                    if (data === null) {
+                        return;
+                    }
+                    // for the page as it is now, e.g. its images, also for a response received before
+                    const items = getCxenseWidgetItems(data, w.location.href, getPageImageHosts());
+                    if (items.length > 0) {
+                        record.host = createWidget(items);
+                        // at the place of the record, which may have been changed meanwhile
+                        placeWidget(target, record);
+                    }
+                })
+                .catch((e: unknown) => {
+                    logMessage(source, `Widget ${widgetId} is not shown: ${getThrownValueMessage(e)}`);
+                });
         };
 
         /**
@@ -1441,6 +1477,7 @@ Cxense.primaryName = CxenseNames[0];
 
 Cxense.injections = [
     getCxenseSearchRequest,
+    getCxenseWidgetData,
     getCxenseWidgetItems,
     getThrownValueMessage,
     hit,

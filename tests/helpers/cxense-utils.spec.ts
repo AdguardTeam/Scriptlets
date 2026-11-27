@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import { getCxenseSearchRequest, getCxenseWidgetItems } from '../../src/helpers/cxense-utils';
+import { getCxenseSearchRequest, getCxenseWidgetData, getCxenseWidgetItems } from '../../src/helpers/cxense-utils';
 
 const SEARCH = 'https://api.cxense.com/document/search';
 
@@ -321,5 +321,100 @@ describe('getCxenseWidgetItems', () => {
     test('no items for an invalid URL of the page', () => {
         expect(getCxenseWidgetItems({ items: [article()] }, '')).toEqual([]);
         expect(getCxenseWidgetItems({ items: [article({ url: '/a' })] }, 'about:blank')).toEqual([]);
+    });
+});
+
+describe('getCxenseWidgetData', () => {
+    const PAGE = 'https://www.example.org/news/1.html';
+    const IMAGE_HOSTS = ['images.example.com'];
+    const template = '<div class="widget">'.repeat(100);
+    // items of each case of `getCxenseWidgetItems()`, with other data of a response
+    const items: unknown[] = [
+        {
+            title: 'Article',
+            url: 'https://www.example.org/articles/1',
+            'og-image': 'https://images.example.com/1.jpg',
+            dominantimage: 'https://www.example.org/1.jpg',
+            click_url: 'https://api.cxense.com/public/widget/click/abc',
+            dominantthumbnail: 'https://content-thumbnail.cxpublic.com/1.jpg',
+            description: 'Long description',
+        },
+        {
+            title: '  ', 'recs-rawtitle': 'Raw title', url: '/articles/2', dominantimage: { url: 'x' },
+        },
+        { title: 'Placed by hand', url: '/articles/3', slot: '1' },
+        { title: 'Slot as an object', url: '/articles/4', slot: {} },
+        { title: 'Slot null', url: '/articles/5', slot: null },
+        { title: 'Slot undefined', url: '/articles/6', slot: undefined },
+        { title: 'Skipped type', url: '/articles/7', type: 'free' },
+        { title: 'Type as an object', url: '/articles/8', type: { name: 'free' } },
+        { title: { text: 'Title as an object' }, url: '/articles/9' },
+        { title: 'URL as an object', url: { href: '/articles/10' } },
+        { title: 'Other site', url: 'https://other.example.net/articles/11' },
+        { title: 'Function', url: () => '/articles/12', 'og-image': () => '/12.jpg' },
+        null,
+        'not an item',
+        42,
+    ];
+    const data = {
+        items, template, style: '.widget{}', meta: { tags: ['a', 'b'] },
+    };
+
+    test('keeps the items of getCxenseWidgetItems() as they are', () => {
+        const manyItems = Array.from({ length: 40 }, (value, i) => ({ title: `T${i}`, url: `/a/${i}` }));
+        [data, { items: manyItems }, { items: [] }].forEach((response) => {
+            expect(getCxenseWidgetItems(getCxenseWidgetData(response), PAGE, IMAGE_HOSTS))
+                .toEqual(getCxenseWidgetItems(response, PAGE, IMAGE_HOSTS));
+        });
+        expect(getCxenseWidgetItems(getCxenseWidgetData(data), PAGE, IMAGE_HOSTS).map((item) => item.title)).toEqual([
+            'Article',
+            'Raw title',
+            'Slot null',
+            'Slot undefined',
+            'Type as an object',
+        ]);
+    });
+
+    test('keeps only the fields of the items which are read, and no objects', () => {
+        const copy = getCxenseWidgetData(data);
+        expect(Object.keys(copy)).toEqual(['items']);
+        // items which are not objects are not kept, as they are not shown
+        expect(copy.items).toHaveLength(12);
+        expect(copy.items[0]).toEqual({
+            title: 'Article',
+            url: 'https://www.example.org/articles/1',
+            'og-image': 'https://images.example.com/1.jpg',
+            dominantimage: 'https://www.example.org/1.jpg',
+        });
+        copy.items.forEach((item) => {
+            Object.keys(item).forEach((field) => {
+                expect(item[field] === null || typeof item[field] !== 'object').toBe(true);
+                expect(typeof item[field]).not.toBe('function');
+            });
+        });
+        // an own field which is undefined is kept, as for `slot`
+        expect(Object.prototype.hasOwnProperty.call(copy.items[5], 'slot')).toBe(true);
+    });
+
+    test('keeps the fields of the response if the page has defined them on Object.prototype', () => {
+        // eslint-disable-next-line no-extend-native
+        Object.defineProperty(Object.prototype, 'title', {
+            configurable: true,
+            writable: false,
+            value: 'site default',
+        });
+        try {
+            const copy = getCxenseWidgetData(JSON.parse('{"items":[{"title":"real article","url":"/a/1"}]}'));
+            expect(copy.items[0].title).toBe('real article');
+            expect(getCxenseWidgetItems(copy, PAGE).map((item) => item.title)).toEqual(['real article']);
+        } finally {
+            delete (Object.prototype as Record<string, unknown>).title;
+        }
+    });
+
+    test('returns no items for a response without them', () => {
+        [null, undefined, 'text', 42, {}, { items: 'x' }, { items: {} }].forEach((response) => {
+            expect(getCxenseWidgetData(response)).toEqual({ items: [] });
+        });
     });
 });

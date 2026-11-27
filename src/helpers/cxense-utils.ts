@@ -85,6 +85,45 @@ export type CxenseWidgetItem = {
 };
 
 /**
+ * Returns a copy of a response of the widget API of Cxense with only the fields of its items which
+ * `getCxenseWidgetItems()` reads, so that a response which is kept, e.g. for other elements of the widget,
+ * does not keep its templates, styles and other data. The items are the same for `getCxenseWidgetItems()`:
+ * a value which is an object or a function is `true`, which is not a string, not a type which is skipped,
+ * and is a `slot`, as the object.
+ *
+ * @param data Parsed response.
+ * @returns Response with the fields of the items only.
+ */
+export function getCxenseWidgetData(data: unknown): { items: Record<string, unknown>[] } {
+    // fields read by `getCxenseWidgetItems()`
+    const FIELDS = ['slot', 'type', 'title', 'recs-rawtitle', 'url', 'og-image', 'dominantimage'];
+    const result: { items: Record<string, unknown>[] } = { items: [] };
+    const items = data && typeof data === 'object' ? (data as Record<string, unknown>).items : null;
+    if (!Array.isArray(items)) {
+        return result;
+    }
+    for (let i = 0; i < items.length; i += 1) {
+        const item = items[i] as Record<string, unknown>;
+        if (!item || typeof item !== 'object') {
+            continue;
+        }
+        // without a prototype, so that a field which the page has defined on `Object.prototype`,
+        // e.g. a `title` which is not writable, does not replace or hide the one of the response
+        const copy: Record<string, unknown> = Object.create(null);
+        FIELDS.forEach((field) => {
+            if (Object.prototype.hasOwnProperty.call(item, field)) {
+                const value = item[field];
+                copy[field] = value !== null && (typeof value === 'object' || typeof value === 'function')
+                    ? true
+                    : value;
+            }
+        });
+        result.items.push(copy);
+    }
+    return result;
+}
+
+/**
  * Returns the items of a Cxense (Piano) widget which the `cxense` resource shows as a list of links,
  * from the JSON response of `https://api.cxense.com/public/widget/data`. Only data of the response
  * is used, i.e. neither its `template`, which is code, nor its `style`, nor the `click_url` of an item.
@@ -119,6 +158,7 @@ export function getCxenseWidgetItems(
     const MAX_ITEMS = 30;
     // types of `cX.CCE._isEmptyType()` of cx.cce.js, and the control variant of a test
     const SKIPPED_TYPES = ['noImpact', 'noVisual', 'free', 'abTest', 'piano', 'ctrl'];
+    // a field which is read here must be kept by `getCxenseWidgetData()` as well
     const IMAGE_FIELDS = ['og-image', 'dominantimage'];
     // also as a fully qualified domain name, i.e. with a trailing dot
     const CXENSE_HOST_REGEXP = /(^|\.)(cxense|cxpublic)\.com\.?$/;
