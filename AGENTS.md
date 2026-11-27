@@ -709,6 +709,16 @@ Project-specific rules:
     An `img` element follows a redirect of an allowed URL to any host, and sends the cookies
     of that host.
 
+25. Redirect resources and scriptlets which mock a library SHOULD compute the results of its
+    utilities only if pages are seen using them, or the documentation of the library shows pages
+    how to use them, e.g. the `page` of `cX.parseHashArgs()` of `cxense` to navigate, or if a result computed
+    otherwise would be wrong for the page, e.g. `cX.trim()` or `cX.createDelegate()`, and return empty
+    results of the right type otherwise, e.g. `{}`, `[]` or `''`, so that code of the page which uses
+    a result does not throw.
+
+    **Rationale**: Each mocked utility is code which is injected into the pages and has to be
+    maintained and tested, while a page whose library is blocked rarely needs its exact results.
+
 ### III. Testing discipline
 
 - **QUnit tests** (`tests/scriptlets/`, `tests/redirects/`,

@@ -278,37 +278,65 @@ test('Installs the API', (assert) => {
     cX.Array.forEach(paragraphs, (value, index, collection) => {
         seen.push([value.id, index, collection === paragraphs]);
     });
-    const object = { x: 1 };
-    cX.Object.forEach(object, (value, key, collection) => seen.push([value, key, collection === object]));
-    assert.deepEqual(
-        seen,
-        [['qunit', 0, true], ['qunit-fixture', 1, true], [1, 'x', true]],
-        'Array.forEach() with a NodeList, and Object.forEach()',
-    );
+    assert.deepEqual(seen, [['qunit', 0, true], ['qunit-fixture', 1, true]], 'Array.forEach() with a NodeList');
     assert.strictEqual(cX.Array.some([1, 2], (value) => (value === 2 ? 'found' : 0)), 'found', 'Array.some()');
     assert.strictEqual(cX.Array.some([1, 2], () => 0), 0, 'Array.some() without a truthy result');
-    assert.strictEqual(cX.Object.some({ a: 1 }, (value, key) => key === 'a'), true, 'Object.some()');
     const list = ['a', 'b'];
     assert.strictEqual(cX.Array.remove(list, 'a'), list, 'Array.remove() returns the array');
     assert.deepEqual(list, ['b'], 'Array.remove() removes the item');
     assert.strictEqual(cX.Array.remove(list, 'z'), list, 'Array.remove() returns the array without the item');
-    assert.deepEqual(cX.Object.keys({ x: 1, y: 2 }), ['x', 'y'], 'Object.keys()');
+    // no page has been seen to use cX.Object, so its results are empty
+    const objectCalls = [];
+    cX.Object.forEach({ x: 1 }, () => objectCalls.push('called'));
+    assert.deepEqual(
+        [objectCalls, cX.Object.some({ a: 1 }, () => true), cX.Object.keys({ x: 1 })],
+        [[], false, []],
+        'cX.Object with empty results',
+    );
     assert.true(cX.isArray([]), 'isArray()');
     assert.strictEqual(cX.isPageViewReported(), false, 'isPageViewReported()');
 });
 
-test('Utilities return their results as the library', (assert) => {
+test('Utilities return their results as the library, or empty ones if no page has been seen to use them', (assert) => {
     runRedirect();
     const { cX } = window;
+    // the parsers of the URL, which a page may use to navigate
     assert.deepEqual(cX.parseUrlArgs('?a=1&b=x%20y&a=2&c&d=%E0'), { a: ['1', '2'], b: 'x y' }, 'parseUrlArgs()');
     assert.deepEqual(cX.parseUrlArgs(), {}, 'parseUrlArgs() of the page');
     assert.deepEqual(cX.parseHashArgs('https://example.org/#a=1&b=2'), { a: '1', b: '2' }, 'parseHashArgs()');
     assert.deepEqual(cX.decodeUrlEncodedNameValuePairs('a=1'), { a: '1' }, 'decodeUrlEncodedNameValuePairs()');
     assert.strictEqual(cX.getHashFragment('https://example.org/#a=1'), 'a=1', 'getHashFragment()');
     assert.strictEqual(cX.getHashFragment('https://example.org/'), '', 'getHashFragment() without a hash');
+    // e.g. `cX.parseHashArgs().page`, as in the guide of the library for AJAX pages
+    const { href } = window.location;
+    // the state of the entry is kept as well, e.g. for the next tests
+    const { state } = window.history;
+    try {
+        window.history.replaceState(state, '', '#page=page2.html');
+        assert.deepEqual(
+            [cX.parseHashArgs(), cX.getHashFragment()],
+            [{ page: 'page2.html' }, 'page=page2.html'],
+            'parseHashArgs() and getHashFragment() of the page',
+        );
+    } finally {
+        window.history.replaceState(state, '', href);
+    }
+
+    // empty results, so that code of the page which uses a result does not throw
+    assert.deepEqual(
+        [
+            cX.combineArgs({ a: 1 }, { b: 2 }),
+            cX.combineKeywordsIntoArray('a', ['b']),
+            cX.getAllText({ a: 'x' }),
+            cX.getDocumentSize(),
+            cX.getElementPosition(document.body),
+        ],
+        [{}, [], '', { width: 0, height: 0 }, { left: 0, top: 0 }],
+        'empty results',
+    );
+
     assert.strictEqual(cX.trim('  a '), 'a', 'trim()');
     assert.strictEqual(cX.trim(null), '', 'trim() of not a string');
-
     const target = { value: 'this' };
     const calls = [];
     const delegate = cX.createDelegate(target, function delegated(...args) {
@@ -318,20 +346,6 @@ test('Utilities return their results as the library', (assert) => {
     assert.strictEqual(delegate('call'), 'result', 'createDelegate() returns the result');
     assert.deepEqual(calls, [['this', 'call', 'bound']], 'with this and the bound arguments after the call ones');
     assert.strictEqual(cX.createDelegate(target, null)(), undefined, 'createDelegate() of not a function');
-
-    assert.deepEqual(cX.combineArgs({ a: 1 }, null, { b: 2, a: 3 }), { a: 3, b: 2 }, 'combineArgs()');
-    // as the library: objects are merged, arrays are joined, and the arguments are not changed
-    const defaults = { context: { topic: 'news' }, k: ['news'] };
-    const combined = cX.combineArgs(defaults, { context: { lang: 'en' }, k: ['local'] });
-    assert.deepEqual(combined, { context: { topic: 'news', lang: 'en' }, k: ['news', 'local'] }, 'nested options');
-    assert.deepEqual(defaults, { context: { topic: 'news' }, k: ['news'] }, 'arguments are not changed');
-    const reserved = cX.combineArgs(JSON.parse('{"__proto__":{"polluted":true},"constructor":1,"prototype":2,"a":1}'));
-    assert.strictEqual(Object.getPrototypeOf(reserved), Object.prototype, 'prototype is not changed');
-    assert.deepEqual(Object.keys(reserved), ['a'], 'reserved keys are not copied');
-    assert.strictEqual(reserved.polluted, undefined, 'no inherited fields');
-    assert.deepEqual(cX.combineKeywordsIntoArray('a', ['b', 'a', 1], 'c'), ['a', 'b', 'c'], 'combineKeywords…()');
-    assert.strictEqual(cX.getAllText({ a: 'x', b: { c: 'y', d: 1 } }), 'xy', 'getAllText()');
-    assert.strictEqual(cX.getAllText({ tags: ['hello', 'world'], label: 'article' }), 'article', 'without arrays');
     assert.strictEqual(cX.CCE.getDivId('cxense-test-class'), null, 'CCE.getDivId()');
     assert.true(cX.isObject({}), 'isObject()');
     assert.false(cX.isObject([]), 'isObject() of an array');
@@ -349,15 +363,7 @@ test('Utilities return their results as the library', (assert) => {
     }
     assert.strictEqual(cX.getTimezoneOffset(), new Date().getTimezoneOffset(), 'getTimezoneOffset()');
     assert.deepEqual(cX.getWindowSize(), { width: window.innerWidth, height: window.innerHeight }, 'getWindowSize()');
-    const size = cX.getDocumentSize();
-    assert.true(size.width > 0 && size.height > 0, 'getDocumentSize()');
     assert.deepEqual(cX.getScrollPos(), { left: window.scrollX, top: window.scrollY }, 'getScrollPos()');
-    const element = addElement('cxenseTestPosition');
-    const position = cX.getElementPosition(element);
-    // offsets are rounded
-    const top = element.getBoundingClientRect().top + window.scrollY;
-    assert.true(position.top > 0 && Math.abs(position.top - top) < 1, 'getElementPosition()');
-    assert.deepEqual(cX.getElementPosition(null), { left: 0, top: 0 }, 'getElementPosition() of no element');
     assert.strictEqual(cX.getPageContext().location, window.location.href, 'getPageContext()');
     assert.true(cX.getLocalStats().currSessionStartTime instanceof Date, 'getLocalStats()');
 });
@@ -600,11 +606,13 @@ test('jsonpRequest() behaves as a failed request for other requests and failed r
 test('Consent', (assert) => {
     runRedirect();
     const { cX } = window;
-    // the same results as of the library, checked with cx.js on a page without other scripts
     assert.strictEqual(cX.isConsentRequired(), false, 'consent is not required by default');
-    assert.strictEqual(cX.hasConsent('pv'), false, 'no consent which the page has not set, even if not required');
-    assert.strictEqual(cX.hasConsent('device'), true, 'device does not depend on the consent');
-    assert.strictEqual(cX.hasConsent('geo'), true, 'geo does not depend on the consent');
+    // only the consents which the page has set
+    assert.deepEqual(
+        [cX.hasConsent('pv'), cX.hasConsent('device'), cX.hasConsent('geo')],
+        [false, false, false],
+        'no consent which the page has not set',
+    );
     cX.setConsent({ recs: true });
     assert.strictEqual(cX.hasConsent('recs'), true, 'consent set by the page while it is not required');
 
@@ -612,10 +620,10 @@ test('Consent', (assert) => {
     assert.strictEqual(cX.isConsentRequired(), true, 'requireConsent');
     assert.strictEqual(cX.hasConsent('pv'), false, 'no consent once it is required');
     assert.strictEqual(cX.hasConsent('recs'), true, 'consent set before is kept');
-    cX.setConsent({ pv: true, segment: false, device: false });
+    cX.setConsent({ pv: true, segment: false, device: true });
     assert.strictEqual(cX.hasConsent('pv'), true, 'consent set by the page');
     assert.strictEqual(cX.hasConsent('segment'), false, 'consent denied by the page');
-    assert.strictEqual(cX.hasConsent('device'), true, 'device cannot be denied in the version 1');
+    assert.strictEqual(cX.hasConsent('device'), true, 'device set by the page');
     assert.strictEqual(cX.hasConsent('other'), false, 'unknown consent');
     assert.deepEqual(
         cX.allUserConsents(),
@@ -623,20 +631,15 @@ test('Consent', (assert) => {
             recs: true,
             pv: true,
             segment: false,
-            device: false,
+            device: true,
         },
         'allUserConsents()',
     );
 
     cX.requireConsent(2);
-    assert.strictEqual(cX.isConsentRequired(), true, 'consent of the version 2 is required');
-    assert.strictEqual(cX.hasConsent('device'), false, 'device denied by the page in the version 2');
-    assert.strictEqual(cX.hasConsent('geo'), false, 'geo not set by the page in the version 2');
-    assert.strictEqual(cX.hasConsent('pv'), true, 'other consents are kept');
-
+    assert.strictEqual(cX.isConsentRequired(), true, 'consent with a version is required');
     cX.requireConsent(false);
     assert.strictEqual(cX.isConsentRequired(), false, 'consent is not required again');
-    assert.strictEqual(cX.hasConsent('device'), true, 'the version 1 again');
 });
 
 test('getCookie() reads cookies of the page', (assert) => {

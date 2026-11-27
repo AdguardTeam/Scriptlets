@@ -25,8 +25,11 @@ import { type Source } from '../scriptlets';
  * tracking calls, or a command of `cX.CCE.callQueue` which the real `cx.cce.js` passes to `cx.js`. A widget
  * which such code requests is shown only if its element is found as an empty element named after it, see below.
  * Segments are empty: the callbacks of `cX.getUserSegmentIds()`
- * and `cX.getSegments()` are called with an empty array. Utilities which only compute their results,
- * e.g. `cX.parseUrlArgs()` or `cX.createDelegate()`, return them as the library. Other methods do nothing.
+ * and `cX.getSegments()` are called with an empty array. `cX.Array`, `cX.JSON` and simple utilities,
+ * e.g. `cX.trim()` or `cX.createDelegate()`, and the parsers of the URL, e.g. `cX.parseHashArgs()`, which
+ * a page may use to navigate, work as the library, other utilities return empty results,
+ * e.g. `cX.combineArgs()` an empty object, and `cX.hasConsent()` is true only for the consents
+ * which the page has set. Other methods do nothing.
  *
  * The Cxense site search keeps working: `cX.jsonpRequest()` sends the request of the page
  * only if it is a search request to `api.cxense.com/document/search`, which contains
@@ -260,7 +263,6 @@ export function Cxense(source: Source) {
         let siteId = '';
         let accountId = '';
         let consentRequired = false;
-        let consentVersion = 1;
         const consents: Record<string, boolean> = {};
         api.setSiteId = (id: unknown) => {
             siteId = String(id);
@@ -279,8 +281,9 @@ export function Cxense(source: Source) {
         api.getPageContext = () => ({ pageViewRandom: '', userId: '', location: w.location.href });
         api.getLocalStats = () => ({ prevSessionStartTime: new Date(), currSessionStartTime: new Date() });
 
-        // Utilities of the library, which only compute their results, so that code of the page
-        // which uses a result, e.g. `cX.parseUrlArgs().id`, does not throw.
+        // The parsers of the URL, which a page may use to navigate, e.g. by the `page` of `cX.parseHashArgs()`,
+        // as in the guide of the library for AJAX pages,
+        // see https://docs.piano.io/en/audience/event-data#ajax-web-applications
         /**
          * Returns the name-value pairs of a query string or a hash fragment, as the library:
          * the values of a name which is repeated are an array, and a pair which cannot be decoded is skipped.
@@ -328,6 +331,15 @@ export function Cxense(source: Source) {
             return decodePairs(typeof search === 'string' && search !== '' ? search : w.location.search);
         };
         api.parseHashArgs = (url?: unknown) => decodePairs(getHashFragment(url));
+
+        // Other utilities of the library which no page has been seen to use directly return empty results,
+        // so that code of the page which uses a result, e.g. `cX.combineArgs().id`, does not throw.
+        api.combineArgs = () => ({});
+        api.combineKeywordsIntoArray = () => [];
+        api.getAllText = () => '';
+        api.getDocumentSize = () => ({ width: 0, height: 0 });
+        api.getElementPosition = () => ({ left: 0, top: 0 });
+        // simple utilities, whose results a page may need, as the library
         api.trim = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
         // the arguments of the call are followed by the bound ones, as in the library
         api.createDelegate = (thisArg: unknown, fn: unknown, ...bound: unknown[]) => {
@@ -335,119 +347,18 @@ export function Cxense(source: Source) {
                 return typeof fn === 'function' ? fn.apply(thisArg, args.concat(bound)) : undefined;
             };
         };
-        // `isObject()` of the library, i.e. not an array
-        const isPlainObject = (value: unknown): value is AnyRecord => isObject(value) && !Array.isArray(value);
-        // keys which the library does not copy, as they would change the prototype of the result
-        const RESERVED_KEYS = ['__proto__', 'prototype', 'constructor'];
-        /**
-         * Copies the own properties of the object to the target, as the library: objects are merged
-         * into new objects, arrays are appended to new arrays, so the object is not changed later.
-         *
-         * @param target Object to copy to.
-         * @param object Object of the page.
-         * @returns Target.
-         */
-        const merge = (target: AnyRecord, object: AnyRecord): AnyRecord => {
-            Object.keys(object).forEach((key) => {
-                if (RESERVED_KEYS.indexOf(key) !== -1) {
-                    return;
-                }
-                const value = object[key];
-                if (isPlainObject(value)) {
-                    if (!isPlainObject(target[key])) {
-                        target[key] = {};
-                    }
-                    merge(target[key], value);
-                } else if (Array.isArray(value)) {
-                    if (!Array.isArray(target[key])) {
-                        target[key] = [];
-                    }
-                    value.forEach((item) => target[key].push(item));
-                } else {
-                    target[key] = value;
-                }
-            });
-            return target;
-        };
-        api.combineArgs = (...objects: unknown[]) => {
-            const result: AnyRecord = {};
-            objects.forEach((object) => {
-                if (isObject(object)) {
-                    merge(result, object);
-                }
-            });
-            return result;
-        };
-        api.combineKeywordsIntoArray = (...values: unknown[]) => {
-            const result: string[] = [];
-            const add = (value: unknown) => {
-                if (typeof value === 'string' && result.indexOf(value) === -1) {
-                    result.push(value);
-                }
-            };
-            values.forEach((value) => (Array.isArray(value) ? value.forEach(add) : add(value)));
-            return result;
-        };
-        // as the library: strings of the value and of the objects in it, but not of the arrays in it
-        const getAllText = (value: unknown): string => {
-            if (typeof value === 'string') {
-                return value;
-            }
-            let text = '';
-            if (isObject(value)) {
-                Object.keys(value).forEach((key) => {
-                    const item = value[key];
-                    text += typeof item === 'string' || isPlainObject(item) ? getAllText(item) : '';
-                });
-            }
-            return text;
-        };
-        api.getAllText = getAllText;
         api.isArray = (value: unknown) => Array.isArray(value);
-        api.isObject = isPlainObject;
+        // `isObject()` of the library, i.e. not an array
+        api.isObject = (value: unknown) => isObject(value) && !Array.isArray(value);
         api.isTopWindow = () => w.top === w.self;
         api.getNowSeconds = () => Math.round(Date.now() / 1000);
         api.getTimezoneOffset = () => new Date().getTimezoneOffset();
         api.getWindowSize = () => ({ width: w.innerWidth, height: w.innerHeight });
-        api.getDocumentSize = () => {
-            const root = doc.documentElement || {};
-            const body = doc.body || {};
-            return {
-                width: Math.max(
-                    root.clientWidth || 0,
-                    body.scrollWidth || 0,
-                    root.scrollWidth || 0,
-                    body.offsetWidth || 0,
-                    root.offsetWidth || 0,
-                ),
-                height: Math.max(
-                    root.clientHeight || 0,
-                    body.scrollHeight || 0,
-                    root.scrollHeight || 0,
-                    body.offsetHeight || 0,
-                    root.offsetHeight || 0,
-                ),
-            };
-        };
         api.getScrollPos = () => ({ left: w.scrollX, top: w.scrollY });
-        api.getElementPosition = (element: unknown) => {
-            const position = { left: 0, top: 0 };
-            let current = element as HTMLElement | null;
-            // as the library: offsets of the element and of its offset parents, if it has one
-            if (current && current.offsetParent) {
-                while (current) {
-                    position.left += current.offsetLeft || 0;
-                    position.top += current.offsetTop || 0;
-                    current = current.offsetParent as HTMLElement | null;
-                }
-            }
-            return position;
-        };
 
+        // as the library: required unless `false` is passed
         api.requireConsent = (value?: unknown) => {
-            // as the library: required unless `false` is passed, a number is the version of the consent
             consentRequired = value !== false;
-            consentVersion = typeof value === 'number' ? value : 1;
         };
         api.isConsentRequired = () => consentRequired;
         api.setConsent = (values: unknown) => {
@@ -464,15 +375,8 @@ export function Cxense(source: Source) {
             });
             return copy;
         };
-        // as the library: only the consents which the page has set, whether the consent is required or not,
-        // except for `geo` and `device`, which are consents of the version 2 only
-        api.hasConsent = (purpose: unknown) => {
-            const name = String(purpose);
-            if (consentVersion !== 2 && (name === 'geo' || name === 'device')) {
-                return true;
-            }
-            return consents[name] === true;
-        };
+        // only the consents which the page has set
+        api.hasConsent = (purpose: unknown) => consents[String(purpose)] === true;
         api.isPageViewReported = () => false;
         api.isRecsDestination = () => false;
         api.isCompatModeActive = () => false;
@@ -1366,27 +1270,8 @@ export function Cxense(source: Source) {
         };
 
         /**
-         * Calls the function for each own property of an object with its value, its key and the object,
-         * as `cX.Object.forEach()`.
-         *
-         * @param object Object; nothing is done for `null` or `undefined`.
-         * @param fn Function of the page.
-         * @param thisArg Value of `this` for the function.
-         */
-        const objectForEach = (object: any, fn: unknown, thisArg?: unknown) => {
-            if (object === null || object === undefined || typeof fn !== 'function') {
-                return;
-            }
-            for (const key in object) {
-                if (hasOwn(object, key)) {
-                    fn.call(thisArg, object[key], key, object);
-                }
-            }
-        };
-
-        /**
-         * Returns the first truthy result of the function for the items, as `some()` of `cX.Array`
-         * and `cX.Object`: the result itself, or the last result if none is truthy, `false` for no items.
+         * Returns the first truthy result of the function for the items, as `cX.Array.some()`:
+         * the result itself, or the last result if none is truthy, `false` for no items.
          *
          * @param forEach Function which iterates the collection.
          * @param collection Collection.
@@ -1419,14 +1304,11 @@ export function Cxense(source: Source) {
                 return array;
             },
         };
+        // no page has been seen to use it, so its results are empty
         api.Object = {
-            forEach: objectForEach,
-            some: (object: unknown, fn: unknown, thisArg?: unknown) => some(objectForEach, object, fn, thisArg),
-            keys: (object: unknown) => {
-                const keys: string[] = [];
-                objectForEach(object, (value: unknown, key: string) => keys.push(key));
-                return keys;
-            },
+            forEach: noopFunc,
+            some: () => false,
+            keys: () => [],
         };
         api.library = { m_rnd: '', m_atfr: null };
         api.consent = {
