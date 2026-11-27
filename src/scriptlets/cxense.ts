@@ -10,7 +10,8 @@ import { Cxense, CxenseNames } from '../redirects/cxense';
  * Unlike the redirect resource, it cannot fire the `load` event of the blocked script,
  * so pages which wait for it need the redirect resource.
  *
- * Widgets are shown as a plain list of links, as by the redirect resource, if their request is allowed.
+ * The Cxense site search works, and widgets are shown as a plain list of links, as by the redirect resource,
+ * if their requests are allowed.
  *
  * ### Examples
  *
@@ -21,6 +22,11 @@ import { Cxense, CxenseNames } from '../redirects/cxense';
  *
  * The widget request of the scriptlet is allowed by the exception rule
  * `@@||api.cxense.com/public/widget/data?json=$xmlhttprequest,domain=example.org`.
+ * The search request of the scriptlet is the one of the page, so an exception rule which allows the search
+ * of the library allows it as well, e.g. `@@||api.cxense.com/document/search?` of AdGuard Tracking Protection
+ * filter. Otherwise, it is allowed by the exception rule
+ * `@@||api.cxense.com/document/search?$xmlhttprequest,domain=example.org`, while the one of the library,
+ * a script, stays blocked.
  *
  * @added unknown.
  */

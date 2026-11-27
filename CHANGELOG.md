@@ -35,8 +35,10 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
   so that pages which use them work without them, including the Cxense site search, and widgets
   of recommended pages, which are shown as a plain list of links with their images. It sends the search request
   of the page and the requests of the widget items itself, with `fetch()` and without cookies, so where `cxense.com`
-  is blocked, they need exception rules, e.g. for widgets
-  `@@||api.cxense.com/public/widget/data?json=$xmlhttprequest,domain=example.org`.
+  is blocked, they need exception rules, i.e. for widgets
+  `@@||api.cxense.com/public/widget/data?json=$xmlhttprequest,domain=example.org`, and for the search
+  `@@||api.cxense.com/document/search?$xmlhttprequest,domain=example.org`, unless the search is allowed
+  already, e.g. by `@@||api.cxense.com/document/search?` of AdGuard Tracking Protection filter.
 - `sensors-analytics` redirect resource and scriptlet which mock the JavaScript SDK of Sensors Analytics,
   so that pages which call it without a check work without it.
 - `chartbeat` redirect resource and scriptlet which mock `chartbeat.js` and `chartbeat_mab.js` of Chartbeat,

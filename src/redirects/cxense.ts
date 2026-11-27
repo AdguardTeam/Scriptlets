@@ -28,7 +28,9 @@ import { type Source } from '../scriptlets';
  * only if it is a search request to `api.cxense.com/document/search`, which contains
  * the query of the page, and calls the callback with its response, as the real one.
  * It is sent with `fetch()` as a JSON request without cookies and without a referrer,
- * so that no code of the response is run.
+ * so that no code of the response is run. If it is blocked, e.g. by `||cxense.com^$third-party`, the search fails
+ * as a failed request of the library, i.e. the callback is called only after the timeout of the page, if any,
+ * so it should be allowed where the search is needed, see the examples.
  *
  * Widgets, e.g. recommended articles, are shown as a plain list of links, with images if the items
  * have them, instead of the widget of the site: its template is code of the response, which is not run,
@@ -77,6 +79,11 @@ import { type Source } from '../scriptlets';
  * The widget request of the resource, which is sent with `fetch()`, is allowed by the exception rule
  * `@@||api.cxense.com/public/widget/data?json=$xmlhttprequest,domain=example.org`, while the one
  * of the library, a script with an id of the visitor and the URL of the page, stays blocked.
+ * The search request of the resource is the one of the page, so an exception rule which allows the search
+ * of the library allows it as well, e.g. `@@||api.cxense.com/document/search?` of AdGuard Tracking Protection
+ * filter. Otherwise, it is allowed by the exception rule
+ * `@@||api.cxense.com/document/search?$xmlhttprequest,domain=example.org`, while the one of the library,
+ * a script, stays blocked.
  *
  * @added unknown.
  */
