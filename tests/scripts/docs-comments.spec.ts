@@ -124,5 +124,21 @@ describe('JSDoc comments of scriptlets and redirects for the wiki', () => {
             // the whole message, with the path of the file
             expect(run).toThrow(new Error(`Empty @added tag for test in ${dir}/test.ts`));
         });
+
+        it('reject a file with two comments, e.g. of a scriptlet and of a redirect', () => {
+            const comment = (type: string) => [
+                '/**',
+                ` * @${type} test`,
+                ' *',
+                ' * @description',
+                ' * Test.',
+                ' *',
+                ' * @added unknown.',
+                ' */',
+            ].join('\n');
+            const run = parse(`${comment('scriptlet')}\n${comment('redirect')}`);
+            // the absolute path of the file, with the separators of the platform, unlike the source in other errors
+            expect(run).toThrow(new Error(`File should have one description comment: ${path.join(dir, 'test.ts')}.`));
+        });
     });
 });

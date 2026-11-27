@@ -44,10 +44,9 @@ const getFilesList = (relativeDirPath) => {
 
 /**
  * Returns parsed tags data which we use to describe the sources:
- * - `@scriptlet`/`trustedScriptlet`/`@redirect` to describe the type and name of source;
+ * - `@scriptlet`/`@trustedScriptlet`/`@redirect` to describe the type and name of source;
  * - `@description` actual description for scriptlet or redirect.
  * - `@added` means version when scriptlet or redirect was implemented.
- * In one file might be comments describing scriptlet and redirect as well.
  *
  * @param {string} filePath absolute path to file
  *
