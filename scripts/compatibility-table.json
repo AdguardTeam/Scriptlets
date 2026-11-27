@@ -116,6 +116,9 @@
             "ubo": "googletagservices_gpt.js (ubo-googletagservices_gpt.js, ubo-googletagservices_gpt)"
         },
         {
+            "adg": "jad"
+        },
+        {
             "adg": "json-edit",
             "ubo": "json-edit.js (json-edit)"
         },
@@ -123,6 +126,9 @@
             "adg": "json-prune",
             "ubo": "json-prune.js (json-prune)",
             "abp": "json-prune"
+        },
+        {
+            "adg": "kameleoon"
         },
         {
             "adg": "log",
@@ -143,12 +149,6 @@
         },
         {
             "adg": "matomo"
-        },
-        {
-            "adg": "jad"
-        },
-        {
-            "adg": "kameleoon"
         },
         {
             "adg": "metrika-yandex-watch"
@@ -573,13 +573,13 @@
             "adg": "gemius"
         },
         {
-            "adg": "matomo"
-        },
-        {
             "adg": "jad"
         },
         {
             "adg": "kameleoon"
+        },
+        {
+            "adg": "matomo"
         },
         {
             "adg": "metrika-yandex-watch"

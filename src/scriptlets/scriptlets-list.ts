@@ -85,10 +85,10 @@ export { trustedJsonSetFetchResponse } from './trusted-json-set-fetch-response';
 export { trustedJsonSetXhrResponse } from './trusted-json-set-xhr-response';
 // redirects as scriptlets
 // https://github.com/AdguardTeam/Scriptlets/issues/300
-export { AdobeTarget } from './adobe-target';
 export { AdobeAnalytics } from './adobe-analytics';
-export { AdobeVisitor } from './adobe-visitor';
 export { AdobeTags } from './adobe-tags';
+export { AdobeTarget } from './adobe-target';
+export { AdobeVisitor } from './adobe-visitor';
 export { AmazonApstag } from './amazon-apstag';
 export { Chartbeat } from './chartbeat';
 export { Cxense } from './cxense';
