@@ -1,3 +1,4 @@
+/* global sinon */
 /* eslint-disable no-underscore-dangle, func-names */
 import {
     clearGlobalProps,
@@ -625,6 +626,135 @@ test('Core.runWhenElementPresent() creates no observer if the element is found a
         window.MutationObserver = NativeMutationObserver;
     }
     assert.deepEqual(calls, [1], 'called once');
+});
+
+test('Core.runWhenElementPresent() dynamic with polling: polls until found, then observes', async (assert) => {
+    runRedirect();
+    const { Core } = window.Kameleoon.API;
+    // the intervals of the mock, which are recorded and cleared by the tracking of the page watchers as well
+    const nativeSetInterval = window.setInterval;
+    const nativeClearInterval = window.clearInterval;
+    const started = [];
+    const cleared = [];
+    window.setInterval = function setInterval(...args) {
+        const id = nativeSetInterval.apply(window, args);
+        started.push(id);
+        return id;
+    };
+    window.clearInterval = function clearInterval(id) {
+        cleared.push(id);
+        return nativeClearInterval.call(window, id);
+    };
+    try {
+        // found later, by polling
+        const polled = [];
+        Core.runWhenElementPresent(`#${CONTAINER_ID} .polled-dynamic`, (els) => polled.push(els.length), 10, true);
+        assert.strictEqual(started.length, 1, 'polling is started');
+        addToContainer('<p class="polled-dynamic"></p>');
+        await sleep(40);
+        assert.deepEqual([polled, cleared], [[1], started], 'the first element is polled, then polling is stopped');
+        // as the engine, the next ones are passed by its observer
+        addToContainer('<p class="polled-dynamic"></p><p class="polled-dynamic"></p>');
+        await sleep(0);
+        assert.deepEqual(polled, [1, 2], 'the next elements are passed by the observer');
+
+        // found at once
+        const atOnce = [];
+        addToContainer('<p class="at-once-dynamic"></p>');
+        Core.runWhenElementPresent(`#${CONTAINER_ID} .at-once-dynamic`, (els) => atOnce.push(els.length), 10, true);
+        assert.deepEqual([atOnce, started.length], [[1], 1], 'passed at once, without polling');
+        addToContainer('<p class="at-once-dynamic"></p>');
+        await sleep(0);
+        assert.deepEqual(atOnce, [1, 1], 'the next element is passed by the observer');
+    } finally {
+        window.setInterval = nativeSetInterval;
+        window.clearInterval = nativeClearInterval;
+    }
+});
+
+test('Core.runWhenElementPresent() dynamic: after the first elements, added nodes are observed', async (assert) => {
+    runRedirect();
+    const { Core } = window.Kameleoon.API;
+    const other = addToContainer('<p class="other"></p>');
+    const entries = [
+        // found at once
+        ['at-once', () => addToContainer('<p class="at-once"></p>'), undefined],
+        // found by polling
+        ['polled', () => addToContainer('<p class="polled"></p>'), 10],
+        // found by an observer of attributes, e.g. of a class added to an existing element
+        ['by-class', () => other.classList.add('by-class'), undefined],
+    ];
+    const calls = {};
+    entries.forEach(([name, addFirst, interval]) => {
+        calls[name] = [];
+        if (name === 'at-once') {
+            addFirst();
+        }
+        Core.runWhenElementPresent(`#${CONTAINER_ID} .${name}`, (els) => calls[name].push(els.length), interval, true);
+    });
+    entries[1][1]();
+    await sleep(40);
+    assert.deepEqual(calls, { 'at-once': [1], polled: [1], 'by-class': [] }, 'the first elements are passed');
+    // in its own task, and checked after the mutation records are delivered, before other changes of the page,
+    // e.g. of the QUnit report, so that only the change of the attribute is observed
+    await sleep(0);
+    entries[2][1]();
+    await Promise.resolve();
+    assert.deepEqual(calls['by-class'], [1], 'the first element is found by a change of an attribute');
+
+    // a matching class added to an existing element, and other changes of attributes, e.g. by an animation
+    const existing = addToContainer('<p class="existing"></p>');
+    await sleep(0);
+    const querySelectorAll = sinon.spy(Document.prototype, 'querySelectorAll');
+    try {
+        for (let i = 0; i < 5; i += 1) {
+            other.style.opacity = String(i / 10);
+            existing.classList.toggle('at-once');
+            existing.classList.toggle('at-once');
+            // eslint-disable-next-line no-await-in-loop
+            await sleep(0);
+        }
+        existing.classList.add('at-once', 'polled', 'by-class');
+        await sleep(20);
+        assert.deepEqual(
+            [calls, querySelectorAll.callCount],
+            [{ 'at-once': [1], polled: [1], 'by-class': [1] }, 0],
+            'changes of attributes are not observed, and the selectors are not queried for them, as by the engine',
+        );
+        // as the engine, the element is passed with the next added node
+        addToContainer('<p class="unrelated"></p>');
+        await sleep(0);
+        assert.deepEqual(calls, { 'at-once': [1, 1], polled: [1, 1], 'by-class': [1, 1] }, 'passed on an added node');
+        assert.true(querySelectorAll.callCount > 0, 'the selectors are queried for an added node');
+    } finally {
+        querySelectorAll.restore();
+    }
+});
+
+test('Core.runWhenElementPresent() dynamic: watchers are paused together for a change', async (assert) => {
+    runRedirect();
+    const { Core } = window.Kameleoon.API;
+    addToContainer('<p class="ping"></p><p class="pong"></p>');
+    let isActive = false;
+    const calls = [];
+    // each callback adds an element of the other one, at most 20 times, so that a loop ends
+    const add = (label, html) => () => {
+        calls.push(label);
+        if (isActive && calls.length < 20) {
+            addToContainer(html);
+        }
+    };
+    Core.runWhenElementPresent(`#${CONTAINER_ID} .ping`, add('A', '<p class="pong"></p>'), undefined, true);
+    Core.runWhenElementPresent(`#${CONTAINER_ID} .pong`, add('B', '<p class="ping"></p>'), undefined, true);
+    await sleep(0);
+    assert.deepEqual(calls, ['A', 'B'], 'the first elements are passed');
+    calls.length = 0;
+    isActive = true;
+    addToContainer('<p class="ping"></p>');
+    await sleep(20);
+    // as `checkDynamicElements()` of the engine: A is called with the added element, and B with the one which A
+    // has added meanwhile; the element which B has added waits for the next change of the page
+    assert.deepEqual(calls, ['A', 'B'], 'each callback is called once for the change');
 });
 
 test('Core.runWhenElementPresent() reacts to attribute changes', async (assert) => {

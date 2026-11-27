@@ -148,6 +148,48 @@ export function KameleoonEngine(source: Source) {
         }, interval);
     };
 
+    // Checks of the watchers in dynamic mode after their first callback, in the order of their registration,
+    // and the observer which runs them, see `observeDynamicElements()`.
+    const dynamicChecks: Array<() => void> = [];
+    let dynamicObserver: MutationObserver | null = null;
+
+    /**
+     * Connects the observer of the watchers in dynamic mode, once, as the engine, which watches the elements
+     * in dynamic mode by one observer of the nodes of `body`, i.e. not of attributes or text, so that other
+     * changes of the page, e.g. a style changed by an animation, do not query the selectors again.
+     * While it runs the checks of a batch of changes, the observer is disconnected, as by the engine,
+     * so changes made by the callbacks are not observed, and callbacks which add the elements of each other
+     * do not run again and again. `disconnect()` drops the changes which are not delivered yet as well.
+     * If there is no `body` yet, i.e. the first elements of a watcher are found before it, the document element
+     * is observed instead, for all watchers in dynamic mode for as long as the page is open, while the engine waits
+     * for `body`. So changes of `head` are observed as well then, which may query the selectors and deliver
+     * an element, e.g. one which matches after a change of its class, earlier than the engine, which waits
+     * for a change of the nodes of `body`.
+     */
+    const observeDynamicElements = () => {
+        if (dynamicObserver) {
+            return;
+        }
+        const target = doc.body || doc.documentElement || doc;
+        const options = { childList: true, subtree: true };
+        const observer = new w.MutationObserver(() => {
+            observer.disconnect();
+            try {
+                dynamicChecks.forEach((check) => {
+                    try {
+                        check();
+                    } catch (e) {
+                        // e.g. a selector which the page has made throw, so that the other watchers run
+                    }
+                });
+            } finally {
+                observer.observe(target, options);
+            }
+        });
+        observer.observe(target, options);
+        dynamicObserver = observer;
+    };
+
     /**
      * Calls the callback with the elements returned by `find()` once there are any,
      * and, if `isDynamic`, again with each batch of elements not passed before.
@@ -157,6 +199,8 @@ export function KameleoonEngine(source: Source) {
      * @param pollingInterval Interval for polling; DOM changes are observed if it is not a number.
      * @param isDynamic Whether new elements are passed as well.
      * @param initial Elements already found by the caller, so that they are not queried again.
+     * @param isInDocument Whether the elements are in the document, so that their changes can be observed,
+     * i.e. not in shadow roots.
      */
     const watchElements = (
         find: () => Element[],
@@ -164,10 +208,9 @@ export function KameleoonEngine(source: Source) {
         pollingInterval: unknown,
         isDynamic: unknown,
         initial?: Element[],
+        isInDocument?: boolean,
     ) => {
         const passed = new WeakSet<Element>();
-        // whether the callback has been called, i.e. the next call is not the first one
-        let isCalled = false;
         let stop: () => void = noopFunc;
         // Returns `true` if watching should stop.
         const process = (found?: Element[]): boolean => {
@@ -176,11 +219,60 @@ export function KameleoonEngine(source: Source) {
                 return false;
             }
             elements.forEach((element) => passed.add(element));
-            isCalled = true;
             runProtected(callback, [elements]);
             return !isDynamic;
         };
+        const canObserve = typeof w.MutationObserver === 'function';
+        if (isDynamic && isInDocument && canObserve) {
+            /**
+             * Calls the callback with the first elements, and then watches the next ones with the observer
+             * of the watchers in dynamic mode. As the engine, the observer is connected before the callback,
+             * so elements which the callback adds itself are passed next, and the watcher is added to it after.
+             *
+             * @param found First elements.
+             */
+            const passFirst = (found: Element[]) => {
+                observeDynamicElements();
+                process(found);
+                dynamicChecks.push(() => {
+                    process();
+                });
+            };
+            if (initial && initial.length > 0) {
+                passFirst(initial);
+                return;
+            }
+            // As the engine, the document is polled only until the first elements are found.
+            if (typeof pollingInterval === 'number') {
+                const id = w.setInterval(() => {
+                    const found = find();
+                    if (found.length > 0) {
+                        w.clearInterval(id);
+                        passFirst(found);
+                    }
+                }, pollingInterval);
+                return;
+            }
+            // As the engine, the first elements are found by an observer of attributes and text as well,
+            // e.g. of a class added to an existing element, which is disconnected then.
+            const firstObserver = new w.MutationObserver(() => {
+                const found = find();
+                if (found.length > 0) {
+                    firstObserver.disconnect();
+                    passFirst(found);
+                }
+            });
+            firstObserver.observe(doc.documentElement || doc, {
+                attributes: true,
+                characterData: true,
+                childList: true,
+                subtree: true,
+            });
+            return;
+        }
         if (typeof pollingInterval === 'number') {
+            // Shadow roots, whose changes are not observed, are polled for new elements in dynamic mode
+            // for as long as the page is open, as by the engine.
             if (process(initial)) {
                 return;
             }
@@ -192,50 +284,27 @@ export function KameleoonEngine(source: Source) {
             stop = () => w.clearInterval(id);
             return;
         }
-        if (typeof w.MutationObserver !== 'function') {
+        if (!canObserve) {
             process(initial);
             return;
         }
         // As the engine, elements found at once are passed without an observer, if no more are expected.
-        if (!isDynamic && process(initial)) {
+        if (process(initial)) {
             return;
         }
-        const target = doc.documentElement || doc;
         // As the engine, changes of attributes and text are observed as well, e.g. a class added
         // to an existing element, or a text changed for `:contains()`.
-        const options = {
+        const observer = new w.MutationObserver(() => {
+            if (process()) {
+                observer.disconnect();
+            }
+        });
+        observer.observe(doc.documentElement || doc, {
             attributes: true,
             characterData: true,
             childList: true,
             subtree: true,
-        };
-        // As the engine, the changes are observed while the callback is called for the first time, either with
-        // the elements found at once or with the first ones found later, as the engine starts its observer before
-        // it calls the callback then, so elements which the first callback adds itself are passed next, without
-        // another change of the page. Later, the observer is disconnected while the callback is called
-        // for a change, and connected again after it, as by the observer of the engine, so changes made
-        // by the callback itself are not observed, and a callback which adds another matching element each time
-        // does not run again and again. `disconnect()` drops the changes which are not delivered yet as well.
-        const observer = new w.MutationObserver(() => {
-            const isPaused = isCalled;
-            if (isPaused) {
-                observer.disconnect();
-            }
-            let isDone = false;
-            try {
-                isDone = process();
-            } finally {
-                if (isDone) {
-                    observer.disconnect();
-                } else if (isPaused) {
-                    observer.observe(target, options);
-                }
-            }
         });
-        observer.observe(target, options);
-        if (isDynamic) {
-            process(initial);
-        }
     };
 
     /**
@@ -265,7 +334,7 @@ export function KameleoonEngine(source: Source) {
         if (hasError) {
             return;
         }
-        watchElements(() => queryAll(selector), callback, pollingInterval, isDynamicElement, initial);
+        watchElements(() => queryAll(selector), callback, pollingInterval, isDynamicElement, initial, true);
     };
 
     /**
