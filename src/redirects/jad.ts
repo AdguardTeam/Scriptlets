@@ -25,6 +25,7 @@ import { type Source } from '../scriptlets';
  * - `getVastUrl()` and `getVideoAdUrl()` call their callback with no ad URL, i.e. an empty string,
  *   for each key, `getGeoloc()` with `null`, and `isGdprCompliant()` with `false`,
  * - `createNewPosition()` returns `false`, and the methods which set up or show ads do nothing.
+ *
  * The commands queued in `jad.cmd` are run, and the ones pushed later are run at once.
  * If the library is already on the page, nothing is changed.
  * No requests are sent, and no cookies or storage items are set.

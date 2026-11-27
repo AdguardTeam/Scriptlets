@@ -27,6 +27,7 @@ import { type Source } from '../scriptlets';
  * - the commands queued in `_paq`, or in the queue named by `queueVarName`,
  *   e.g. `['sendEvent', 'page.display', {}]`, are run, also the ones which they push, and the ones pushed later
  *   are run at once.
+ *
  * If the SDK is already on the page, e.g. as the real one is loaded, nothing is changed. An object of the page,
  * e.g. `pa` defined by the page, is neither replaced nor used: as by the SDK, the commands of the queue
  * are run by the object of the resource, which is in `pianoAnalytics.pianoAnalytics`.
