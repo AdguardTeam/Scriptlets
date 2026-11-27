@@ -719,6 +719,17 @@ Project-specific rules:
     **Rationale**: Each mocked utility is code which is injected into the pages and has to be
     maintained and tested, while a page whose library is blocked rarely needs its exact results.
 
+26. Redirect resources and scriptlets which may both run on a page, e.g. the scriptlet and the redirect
+    resource of one library, SHOULD find an earlier run by a presence check, e.g. the object of the mock,
+    or a non-enumerable record of it on a command queue which it has taken, as in `piano-analytics`,
+    and reuse it, instead of running the queue again or keeping track of which commands have been run.
+
+    **Rationale**: Replaying a queue once per command needs much more code, which is injected into
+    the pages, while both run only if both rules apply. In `piano-analytics`, which sends nothing,
+    a command which a later run misses, e.g. one which the page adds without the `push()` of the mock,
+    loses only its own effects, e.g. a callback of `getVisitorId`, which is accepted there; a mock whose
+    commands do more, e.g. send a request as `cxense` does, has to weigh what a missed command loses.
+
 ### III. Testing discipline
 
 - **QUnit tests** (`tests/scriptlets/`, `tests/redirects/`,

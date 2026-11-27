@@ -364,47 +364,6 @@ test('Takes a queue whose push() of the page is not configurable, or which is fr
     assert.strictEqual(calls[calls.length - 1], 'queued before a push() which throws', 'its commands are run');
 });
 
-test('A later run runs the commands added to a taken queue by a push() of the page, once', (assert) => {
-    const calls = [];
-    window._paq = [['getVisitorId', () => calls.push('queued')]];
-    runRedirect();
-    // the page replaces push() of the same queue, so the commands are only added
-    window._paq.push = function push(command) {
-        return Array.prototype.push.call(this, command);
-    };
-    window._paq.push(['getVisitorId', () => {
-        calls.push('pending');
-        window._paq.push(['getVisitorId', () => calls.push('pushed by the pending one')]);
-    }]);
-    assert.deepEqual(calls, ['queued'], 'not run by push() of the page');
-
-    window._pac = { globalVarName: 'otherPA' };
-    runRedirect();
-    assert.deepEqual(calls, ['queued', 'pending', 'pushed by the pending one'], 'pending commands are run, once');
-    window._paq.push(['getVisitorId', () => calls.push('pushed')]);
-    assert.strictEqual(calls[3], 'pushed', 'push() runs the commands again');
-    assert.strictEqual(window._paq.length, 4, 'commands are kept in the queue');
-    assert.strictEqual(window.otherPA, window.pa, 'by the object which has taken the queue');
-
-    // push() which the page has wrapped still runs the commands: they are not run twice after another run
-    const inner = window._paq.push;
-    let wrapperCalls = 0;
-    window._paq.push = function push(...commands) {
-        wrapperCalls += 1;
-        return inner.apply(this, commands);
-    };
-    window._pac = { globalVarName: 'thirdPA' };
-    runRedirect();
-    const command = ['getVisitorId', () => calls.push('pushed to the wrapped one')];
-    window._paq.push(command);
-    assert.deepEqual(calls.slice(4), ['pushed to the wrapped one'], 'command is run once');
-    assert.strictEqual(wrapperCalls, 1, 'wrapper of the page is called');
-    // as by the SDK, the same command pushed again is run again
-    window._paq.push(command);
-    assert.strictEqual(calls.length, 6, 'command pushed again is run again');
-    clearGlobalProps('otherPA', 'thirdPA');
-});
-
 test('Runs each item of the queue, also the same command more than once, as the SDK', (assert) => {
     const calls = [];
     const first = ['setConfiguration', 'site', 1];
@@ -450,115 +409,11 @@ test('A command is run once if a wrapper of the page passes a copy of it, or pas
     window._paq.push(['getVisitorId', () => calls.push('next')]);
     await Promise.resolve();
     await Promise.resolve();
-    // another run finds the commands which are already run in the queue
+    // another run runs no command of the taken queue
     window._pac = { globalVarName: 'thirdPA' };
     runRedirect();
     assert.deepEqual(calls.slice(1), ['passed later', 'next'], 'each command is run once');
     clearGlobalProps('otherPA', 'thirdPA');
-});
-
-test('Commands added without push() are run by another run, in the order of the queue, once', (assert) => {
-    const calls = [];
-    window._paq = [];
-    runRedirect();
-    // e.g. the page adds commands to the queue with the native method
-    Array.prototype.push.call(window._paq, ['getVisitorId', () => {
-        calls.push('added 1');
-        // push() of the mock runs a command at once, also while the items of the queue are run
-        window._paq.push(['getVisitorId', () => calls.push('pushed by added 1')]);
-    }]);
-    Array.prototype.push.call(window._paq, ['getVisitorId', () => calls.push('added 2')]);
-    window._paq.push(['getVisitorId', () => {
-        calls.push('pushed');
-        Array.prototype.push.call(window._paq, ['getVisitorId', () => calls.push('added by pushed')]);
-    }]);
-    window._paq.push(['getVisitorId', () => calls.push('next')]);
-    // as by the SDK, push() runs only the pushed commands
-    assert.deepEqual(calls, ['pushed', 'next'], 'commands added without push() are not run by push()');
-
-    window._pac = { globalVarName: 'otherPA' };
-    runRedirect();
-    assert.deepEqual(calls.slice(2), [
-        'added 1',
-        'pushed by added 1',
-        'added 2',
-        'added by pushed',
-    ], 'they are run by another run, in the order of the queue, and the pushed ones are not run again');
-    runRedirect();
-    assert.strictEqual(calls.length, 6, 'they are run once');
-
-    // the same command added again without push(), after it has been pushed, is run by another run
-    const command = ['getVisitorId', () => calls.push('pushed, then added again')];
-    window._paq.push(command);
-    Array.prototype.push.call(window._paq, command);
-    runRedirect();
-    assert.deepEqual(calls.slice(6), [
-        'pushed, then added again',
-        'pushed, then added again',
-    ], 'command added again is run again');
-    clearGlobalProps('otherPA');
-});
-
-test('A later run runs the items of a queue which the page has emptied and used again', (assert) => {
-    const calls = [];
-    window._paq = [['getVisitorId', () => calls.push('a')], ['getVisitorId', () => calls.push('b')]];
-    runRedirect();
-    window._paq.length = 0;
-    Array.prototype.push.call(window._paq, ['getVisitorId', () => calls.push('new')]);
-    runRedirect();
-    assert.deepEqual(calls, ['a', 'b', 'new'], 'new item at the index of an old one is run');
-    runRedirect();
-    assert.strictEqual(calls.length, 3, 'once');
-});
-
-test('A later run runs other commands which a push() of the page has added', (assert) => {
-    const calls = [];
-    window._paq = [];
-    // push() of the page adds the pushed command, and its own one
-    window._paq.push = function push(command) {
-        Array.prototype.push.call(this, command);
-        return Array.prototype.push.call(this, ['getVisitorId', () => calls.push('command of the page')]);
-    };
-    runRedirect();
-    window._paq.push(['getVisitorId', () => calls.push('pushed')]);
-    assert.deepEqual(calls, ['pushed'], 'push() runs the pushed command only, as by the SDK');
-    runRedirect();
-    assert.deepEqual(calls, ['pushed', 'command of the page'], 'other command is run by another run');
-    runRedirect();
-    assert.strictEqual(calls.length, 2, 'once');
-});
-
-test('A command which the page adds again after a push() of the page has added its copy is run', (assert) => {
-    const calls = [];
-    window._paq = [];
-    window._paq.push = function push(command) {
-        return Array.prototype.push.call(this, command.slice());
-    };
-    runRedirect();
-    const command = ['getVisitorId', () => calls.push('callback')];
-    window._paq.push(command);
-    // the page adds the command again, as another item
-    Array.prototype.push.call(window._paq, command);
-    runRedirect();
-    assert.deepEqual(calls, ['callback', 'callback'], 'both items are run');
-    runRedirect();
-    assert.strictEqual(calls.length, 2, 'once each');
-});
-
-test('Many pushed commands are run once, also after an item which the page has added itself', (assert) => {
-    let count = 0;
-    window._paq = [];
-    runRedirect();
-    const command = () => ['getVisitorId', () => {
-        count += 1;
-    }];
-    Array.prototype.push.call(window._paq, command());
-    for (let i = 0; i < 150; i += 1) {
-        window._paq.push(command());
-    }
-    assert.strictEqual(count, 150, 'pushed commands are run');
-    runRedirect();
-    assert.strictEqual(count, 151, 'only the item which the page has added is run by another run');
 });
 
 test('A push() of the mock which the page has saved runs commands after another run', (assert) => {
@@ -594,79 +449,7 @@ test('A push() of the mock which the page has saved runs commands after another 
     assert.deepEqual(calls.slice(2), ['copy passed later'], 'command is run once');
 });
 
-test('A command which the page removes from the queue and adds again is run again', (assert) => {
-    const calls = [];
-    const second = ['getVisitorId', () => calls.push('second')];
-    window._paq = [['getVisitorId', () => calls.push('first')], second];
-    runRedirect();
-    // removed, then added again after another run
-    window._paq.length = 1;
-    runRedirect();
-    Array.prototype.push.call(window._paq, second);
-    runRedirect();
-    assert.deepEqual(calls, ['first', 'second', 'second'], 'item added again at its old index is run');
-
-    // the queue is emptied, a command is pushed, and the old command is added again at its old index
-    window._paq.length = 0;
-    window._paq.push(['getVisitorId', () => calls.push('pushed')]);
-    Array.prototype.push.call(window._paq, second);
-    runRedirect();
-    assert.deepEqual(calls.slice(3), ['pushed', 'second'], 'also after a command is pushed to the emptied queue');
-
-    // the queue is emptied, and the command which was at the first index is pushed, and then added again
-    window._paq.length = 0;
-    const first = ['getVisitorId', () => calls.push('first again')];
-    window._paq.push(first);
-    window._paq.length = 0;
-    window._paq.push(first);
-    Array.prototype.push.call(window._paq, first);
-    runRedirect();
-    assert.deepEqual(calls.slice(5), ['first again', 'first again', 'first again'], 'each of the three is run');
-
-    // the page replaces a command with another value, and puts it back after another run
-    const [replaced] = window._paq;
-    window._paq[0] = null;
-    runRedirect();
-    window._paq[0] = replaced;
-    runRedirect();
-    assert.strictEqual(calls.length, 9, 'command put back at its index is run again');
-    runRedirect();
-    assert.strictEqual(calls.length, 9, 'once');
-});
-
-test('Commands which a push() of the page adds to the queue later are run once', (assert) => {
-    const calls = [];
-    let count = 0;
-    const added = [];
-    window._paq = [];
-    // push() of the page adds the commands later, e.g. when the visitor has given consent
-    window._paq.push = function push(command) {
-        added.push(() => Array.prototype.push.call(this, command));
-        return this.length;
-    };
-    runRedirect();
-    const command = ['getVisitorId', () => calls.push('callback')];
-    window._paq.push(command);
-    window._paq.push(command);
-    assert.deepEqual(calls, ['callback', 'callback'], 'command pushed twice is run twice, at once');
-    added.splice(0).forEach((add) => add());
-    runRedirect();
-    assert.strictEqual(calls.length, 2, 'and not again by another run when it is in the queue');
-
-    // more commands than are remembered until they are in the queue: the oldest ones are run again
-    const countCall = () => {
-        count += 1;
-    };
-    for (let i = 0; i < 150; i += 1) {
-        window._paq.push(['getVisitorId', countCall]);
-    }
-    assert.strictEqual(count, 150, 'all commands are run at once');
-    added.splice(0).forEach((add) => add());
-    runRedirect();
-    assert.strictEqual(count, 200, 'only the commands which are not remembered anymore are run again');
-});
-
-test('Each item of the queue is read once, and the run commands are not kept by the mock', (assert) => {
+test('Each item of the queue is read once', (assert) => {
     const calls = [];
     let reads = 0;
     window._paq = [];
@@ -685,134 +468,52 @@ test('Each item of the queue is read once, and the run commands are not kept by 
     runRedirect();
     assert.deepEqual(calls, ['callback', 'second'], 'commands are run');
     assert.strictEqual(reads, 1, 'item is read once');
-
-    // the record of the queue has only weak references to the commands, so that the page can release them
-    window._paq.push(['getVisitorId', () => calls.push('pushed')]);
-    // a value which is not a command is not remembered
-    window._paq.push('not a command');
-    const key = Object.getOwnPropertySymbols(window._paq)[0];
-    const record = window._paq[key];
-    const references = record.accounted.filter((reference) => reference !== undefined);
-    assert.strictEqual(references.length, 3, 'run commands are accounted');
-    assert.true(references.every((reference) => reference instanceof window.WeakRef), 'by weak references');
-    assert.strictEqual(record.transit.length, 0, 'commands which are in the queue are not kept');
-    assert.strictEqual(references[2].deref(), window._paq[3], 'reference to the pushed command');
-
-    // a command which is not seen in the queue yet, e.g. as the page adds a copy of it, which is not recognized
-    // as its argument is a getter, is kept by a weak reference only
-    window._paq.push = ((push) => function wrapper(command) {
-        return push.call(this, command.slice());
-    })(window._paq.push);
-    runRedirect();
-    const command = ['getVisitorId'];
-    Object.defineProperty(command, 1, { enumerable: true, get: () => () => calls.push('getter') });
-    window._paq.push(command);
-    assert.strictEqual(record.transit.length, 1, 'command is remembered');
-    assert.true(record.transit[0] instanceof window.WeakRef, 'by a weak reference');
-    assert.strictEqual(record.transit[0].deref(), command, 'to the command');
 });
 
-test('An item which a push() of the page adds as a getter is read only by another run', (assert) => {
+test('An item of the queue which throws does not stop the other items or the commands pushed later', (assert) => {
     const calls = [];
-    let reads = 0;
     window._paq = [];
-    // push() of the page adds the pushed command, and its own one as a getter which returns it once
-    window._paq.push = function push(command) {
-        const length = Array.prototype.push.call(this, command);
-        Object.defineProperty(this, length, {
-            configurable: true,
-            enumerable: true,
-            get() {
-                reads += 1;
-                return reads === 1 ? ['getVisitorId', () => calls.push('command of the page')] : undefined;
-            },
-        });
-        return length + 1;
-    };
-    runRedirect();
-    const length = window._paq.push(['getVisitorId', () => calls.push('pushed')]);
-    assert.strictEqual(length, 2, 'result of push() of the page');
-    assert.strictEqual(reads, 0, 'getter is not read by push()');
-    runRedirect();
-    assert.deepEqual(calls, ['pushed', 'command of the page'], 'command of the getter is run by another run');
-    assert.strictEqual(reads, 1, 'getter is read once');
-
-    // a getter which throws does not make push() throw
-    clearGlobalProps('pa', 'pianoAnalytics', '_paq');
-    window._paq = [];
-    window._paq.push = function push(command) {
-        const added = Array.prototype.push.call(this, command);
-        Object.defineProperty(this, added, {
-            configurable: true,
-            get() {
-                throw new Error('error of the page');
-            },
-        });
-        return added + 1;
-    };
-    runRedirect();
-    assert.strictEqual(window._paq.push(['getVisitorId', () => calls.push('pushed again')]), 2, 'push() returns');
-    assert.strictEqual(calls[calls.length - 1], 'pushed again', 'pushed command is run');
-
-    // an added item which is compared with the pushed command and throws does not make push() throw either
-    clearGlobalProps('pa', 'pianoAnalytics', '_paq');
-    window._paq = [];
-    window._paq.push = function push(command) {
-        // added before the copy of the command, so it is compared with the command
-        const item = [];
-        Object.defineProperty(item, 0, {
-            get() {
-                throw new Error('error of the page');
-            },
-        });
-        item.length = command.length;
-        Array.prototype.push.call(this, item);
-        return Array.prototype.push.call(this, command.slice());
-    };
-    runRedirect();
-    assert.strictEqual(window._paq.push(['getVisitorId', () => calls.push('pushed with an item')]), 2, 'result');
-    assert.strictEqual(calls[calls.length - 1], 'pushed with an item', 'pushed command is run');
-});
-
-test('Arguments of commands which are getters are not read when commands are compared', (assert) => {
-    const calls = [];
-    let reads = 0;
-    window._paq = [];
-    // push() of the page adds its own command before the pushed one, with a callback which is returned once
-    window._paq.push = function push(command) {
-        const own = ['getVisitorId'];
-        Object.defineProperty(own, 1, {
-            configurable: true,
-            enumerable: true,
-            get() {
-                reads += 1;
-                return reads === 1 ? () => calls.push('command of the page') : undefined;
-            },
-        });
-        Array.prototype.push.call(this, own);
-        return Array.prototype.push.call(this, command);
-    };
-    runRedirect();
-    window._paq.push(['getVisitorId', () => calls.push('pushed')]);
-    assert.strictEqual(reads, 0, 'getter is not read by push()');
-    runRedirect();
-    assert.deepEqual(calls, ['pushed', 'command of the page'], 'command of the page is run by another run');
-    assert.strictEqual(reads, 1, 'getter is read once, when the command is run');
-
-    // the pushed command has a getter as well: the command of the page is not taken for its copy
-    reads = 0;
-    const pushed = ['getVisitorId'];
-    Object.defineProperty(pushed, 1, {
+    // e.g. a getter of the page which throws
+    Object.defineProperty(window._paq, 0, {
         configurable: true,
         enumerable: true,
-        get: () => () => calls.push('pushed with a getter'),
+        get() {
+            throw new Error('item of the page');
+        },
     });
-    window._paq.push(pushed);
+    window._paq[1] = ['getVisitorId', () => calls.push('after the item')];
     runRedirect();
-    assert.deepEqual(calls.slice(2), [
-        'pushed with a getter',
-        'command of the page',
-    ], 'both commands are run, once each');
+    window._paq.push(['setConfiguration', 'last', 7]);
+    assert.deepEqual(
+        [calls, window.pa.getConfiguration('last')],
+        [['after the item'], 7],
+        'the next item is run, and push() is replaced',
+    );
+});
+
+test('A later run does not run again the commands of a taken queue which the page has shifted', (assert) => {
+    const calls = [];
+    window._paq = [['getVisitorId', () => calls.push('first')], ['getVisitorId', () => calls.push('second')]];
+    runRedirect();
+    // e.g. the page consumes the first entry
+    window._paq.shift();
+    runRedirect();
+    assert.deepEqual(calls, ['first', 'second'], 'the remaining command is not run again');
+});
+
+test('A later run does not run the commands which the page adds to a taken queue by its own push()', (assert) => {
+    const calls = [];
+    window._paq = [['getVisitorId', () => calls.push('queued')]];
+    runRedirect();
+    // e.g. a push() of the page which replaces the one of the mock without calling it
+    window._paq.push = function push(...commands) {
+        return Array.prototype.push.apply(this, commands);
+    };
+    window._paq.push(['getVisitorId', () => calls.push('added by the page')]);
+    // e.g. the redirect resource after the scriptlet
+    runRedirect();
+    assert.deepEqual(calls, ['queued'], 'the queue is not run again, unlike by the SDK');
+    assert.strictEqual(window.pa, window.pianoAnalytics.pianoAnalytics, 'the object of the queue is used');
 });
 
 test('Each value of the configuration of the page is read once', (assert) => {
