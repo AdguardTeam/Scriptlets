@@ -13,7 +13,7 @@ export type WurflDevice = {
     form_factor: string;
 
     /**
-     * Whether the device is a mobile one, i.e. a smartphone or a tablet.
+     * Whether the device is a mobile one, i.e. a smartphone, a tablet or an iPod touch, as by the service.
      */
     is_mobile: boolean;
 };
