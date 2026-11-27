@@ -781,6 +781,78 @@ test('getInstance() sets the AMCV cookie only once the ECID category is approved
     window.adobe.optIn.deny('ecid');
     assert.strictEqual(readStored(), null, 'nothing stored with optInStorageExpiry NONE');
 
+    // the attributes of the stored cookie, as the library writes them: written as by the setter of the cookie,
+    // as the browser may refuse e.g. a domain of another site or `Secure`, and does not return them when read
+    const writeStored = (orgId, config) => {
+        clearGlobalProps('Visitor', 'adobe', 's_c_il', 's_c_in');
+        removeAmcvCookies();
+        run();
+        const descriptor = Object.getOwnPropertyDescriptor(Document.prototype, 'cookie');
+        const written = [];
+        Object.defineProperty(document, 'cookie', {
+            configurable: true,
+            get: () => descriptor.get.call(document),
+            set: (value) => {
+                if (value.startsWith('adobeujs-optin=')) {
+                    written.push(value);
+                }
+                descriptor.set.call(document, value);
+            },
+        });
+        const time = Date.now();
+        try {
+            window.Visitor.getInstance(orgId, config);
+            window.adobe.optIn.deny('ecid');
+        } finally {
+            delete document.cookie;
+            removeOptInCookies();
+        }
+        // the value and the time of expiry, which is checked separately, are replaced
+        return written.map((cookie) => {
+            const expires = cookie.match(/ expires=([^;]*);/);
+            const lifetime = expires ? Math.round((Date.parse(expires[1]) - time) / 1000) : null;
+            const attributes = cookie.replace(/^adobeujs-optin=[^;]*;/, 'adobeujs-optin=<value>;')
+                .replace(/ expires=[^;]*;/, ' expires=<date>;');
+            return [attributes, lifetime];
+        });
+    };
+    const isLifetime = (lifetime, expected) => lifetime !== null && Math.abs(lifetime - expected) <= 5;
+    const byDefault = writeStored('DEFAULT@AdobeOrg', storage);
+    assert.deepEqual(
+        [byDefault.length, byDefault[0][0], isLifetime(byDefault[0][1], 34190000)],
+        [1, 'adobeujs-optin=<value>; path=/; expires=<date>;', true],
+        'about 13 months by default, without a domain on a host without one',
+    );
+    const configured = writeStored('ATTRIBUTES@AdobeOrg', {
+        ...storage,
+        optInStorageExpiry: '3600',
+        optInCookieDomain: 'example.org',
+        cookieDomain: 'example.com',
+        secureCookie: true,
+        sameSiteCookie: 'None',
+    });
+    assert.deepEqual(
+        [configured.length, configured[0][0], isLifetime(configured[0][1], 3600)],
+        [1, 'adobeujs-optin=<value>; path=/; expires=<date>; domain=example.org;SameSite=None;Secure', true],
+        'optInStorageExpiry, optInCookieDomain, sameSiteCookie and secureCookie, as the library',
+    );
+    // each of them alone, so that neither depends on the other
+    assert.deepEqual(
+        writeStored('STRICT@AdobeOrg', { ...storage, optInStorageExpiry: 'SESSION', sameSiteCookie: 'Strict' }),
+        [['adobeujs-optin=<value>; path=/;SameSite=Strict;', null]],
+        'sameSiteCookie without secureCookie',
+    );
+    assert.deepEqual(
+        writeStored('SECURE@AdobeOrg', { ...storage, optInStorageExpiry: 'SESSION', secureCookie: true }),
+        [['adobeujs-optin=<value>; path=/;Secure', null]],
+        'secureCookie without sameSiteCookie',
+    );
+    assert.deepEqual(
+        writeStored('SESSION@AdobeOrg', { ...storage, cookieDomain: 'example.com', optInStorageExpiry: 'SESSION' }),
+        [['adobeujs-optin=<value>; path=/; domain=example.com;', null]],
+        'cookieDomain without optInCookieDomain, and a session cookie with SESSION, as the library',
+    );
+
     // as the library, other fields of the permissions of the configuration are stored with them
     clearGlobalProps('Visitor', 'adobe', 's_c_il', 's_c_in');
     run();
