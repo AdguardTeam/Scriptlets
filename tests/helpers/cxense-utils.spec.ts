@@ -1,6 +1,12 @@
 import { describe, expect, test } from 'vitest';
 
-import { getCxenseSearchRequest, getCxenseWidgetData, getCxenseWidgetItems } from '../../src/helpers/cxense-utils';
+import {
+    type CxenseShownWidget,
+    getCxenseSearchRequest,
+    getCxenseWidgetAction,
+    getCxenseWidgetData,
+    getCxenseWidgetItems,
+} from '../../src/helpers/cxense-utils';
 
 const SEARCH = 'https://api.cxense.com/document/search';
 
@@ -416,5 +422,84 @@ describe('getCxenseWidgetData', () => {
         [null, undefined, 'text', 42, {}, { items: 'x' }, { items: {} }].forEach((response) => {
             expect(getCxenseWidgetData(response)).toEqual({ items: [] });
         });
+    });
+});
+
+describe('getCxenseWidgetAction', () => {
+    const shown = (state: Partial<CxenseShownWidget> = {}): CxenseShownWidget => ({
+        isRequested: false,
+        place: 'into',
+        isReceived: false,
+        isPlaced: false,
+        isInElement: false,
+        ...state,
+    });
+
+    test('requests a widget which is new for the element', () => {
+        expect(getCxenseWidgetAction(null, false, 'into')).toBe('request');
+        expect(getCxenseWidgetAction(null, true, 'before')).toBe('request');
+    });
+
+    test('shows a found widget again only if it is received but not shown', () => {
+        expect(getCxenseWidgetAction(shown({ isReceived: true }), false, 'into')).toBe('place');
+        expect(getCxenseWidgetAction(shown({ isReceived: true, isPlaced: true }), false, 'into')).toBe('none');
+        // not received yet, or its request has failed
+        expect(getCxenseWidgetAction(shown(), false, 'into')).toBe('none');
+        // also if the page has requested it before
+        expect(getCxenseWidgetAction(shown({ isRequested: true, isReceived: true }), false, 'into')).toBe('place');
+    });
+
+    test('releases a found widget which the page requests where it is shown, and moves it otherwise', () => {
+        const inElement = { isReceived: true, isPlaced: true, isInElement: true };
+        expect(getCxenseWidgetAction(shown(inElement), true, 'into')).toBe('release');
+        // at another place of the same element, e.g. before it
+        expect(getCxenseWidgetAction(shown(inElement), true, 'before')).toBe('move');
+        // not in the element anymore, e.g. as the page has moved it
+        expect(getCxenseWidgetAction(shown({ isReceived: true, isPlaced: true }), true, 'into')).toBe('move');
+        // not shown or not received yet
+        expect(getCxenseWidgetAction(shown({ isReceived: true }), true, 'into')).toBe('move');
+        expect(getCxenseWidgetAction(shown(), true, 'into')).toBe('move');
+    });
+
+    test('shows a requested widget when the page requests it again, only if it is received but not shown', () => {
+        const requested = { isRequested: true };
+        expect(getCxenseWidgetAction(shown({ ...requested, isReceived: true }), true, 'before')).toBe('placeRequested');
+        expect(getCxenseWidgetAction(shown({ ...requested, isReceived: true, isPlaced: true }), true, 'into'))
+            .toBe('none');
+        expect(getCxenseWidgetAction(shown(requested), true, 'into')).toBe('none');
+    });
+
+    test('returns one action for each combination, as the decision of the resource before it was a helper', () => {
+        // the conditions of `showWidget()` before the decision was moved here
+        const reference = (state: CxenseShownWidget, isRequested: boolean, place: string) => {
+            const isReceivedOnly = state.isReceived && !state.isPlaced;
+            if (!isRequested) {
+                return isReceivedOnly ? 'place' : 'none';
+            }
+            if (!state.isRequested) {
+                const isWhereRequested = state.place === place && state.isPlaced && state.isInElement;
+                return isWhereRequested ? 'release' : 'move';
+            }
+            return isReceivedOnly ? 'placeRequested' : 'none';
+        };
+        const flags = [false, true];
+        let count = 0;
+        flags.forEach((isRequestedBefore) => flags.forEach((isReceived) => flags.forEach((isPlaced) => {
+            flags.forEach((isInElement) => flags.forEach((isRequested) => ['into', 'before'].forEach((place) => {
+                // a node in the element is a node which the mock keeps
+                if (isInElement && !isPlaced) {
+                    return;
+                }
+                const state = shown({
+                    isRequested: isRequestedBefore,
+                    isReceived,
+                    isPlaced,
+                    isInElement,
+                });
+                expect(getCxenseWidgetAction(state, isRequested, place)).toBe(reference(state, isRequested, place));
+                count += 1;
+            })));
+        })));
+        expect(count).toBe(48);
     });
 });

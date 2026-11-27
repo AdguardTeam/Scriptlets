@@ -85,6 +85,81 @@ export type CxenseWidgetItem = {
 };
 
 /**
+ * Widget which a mock of Cxense has shown or requested for an element, as `getCxenseWidgetAction()` reads it.
+ */
+export type CxenseShownWidget = {
+    /**
+     * Whether the page has requested it, i.e. it is not only found in an empty element named after it.
+     */
+    isRequested: boolean;
+    /**
+     * Where it is shown for the element, e.g. `into` it.
+     */
+    place: string;
+    /**
+     * Whether the mock keeps the widget which it has created from the received items, i.e. it has received them
+     * and has not released the widget; a released widget is not kept, also if the page still shows it.
+     */
+    isReceived: boolean;
+    /**
+     * Whether the mock keeps the node of the widget which it has placed, i.e. it has placed the widget
+     * and has not released it, e.g. as the page has requested it there. The page may have removed the node
+     * since, so it is not whether the widget is in the page: a released widget may be shown without it.
+     */
+    isPlaced: boolean;
+    /**
+     * Whether the node which the mock keeps is a child of the element, i.e. the widget is shown in it.
+     */
+    isInElement: boolean;
+};
+
+/**
+ * What a mock of Cxense does for a widget of an element, see `getCxenseWidgetAction()`.
+ */
+export type CxenseWidgetAction = 'request' | 'none' | 'place' | 'release' | 'move' | 'placeRequested';
+
+/**
+ * Returns what a mock of Cxense does when the widget is requested by the page for an element,
+ * or found in an empty element named after it, from the widget which it has shown or requested
+ * for the element before, if any:
+ * - `request`: the widget is new for the element, so its items are requested;
+ * - `none`: nothing, e.g. it is found again while its node is kept, also if the page has removed it,
+ *   or requested again while it is requested and not kept without its node;
+ * - `place`: it is found again while it is kept without its node, i.e. received but not placed, so it is
+ *   placed if the content of the element is still the one seen;
+ * - `release`: the page requests the widget which is found and whose kept node is where the page requests it,
+ *   so it is not moved anymore;
+ * - `move`: the page requests the widget which is found, so it is moved to the place which the page requests,
+ *   also if it is not placed;
+ * - `placeRequested`: the page requests it again while it is kept without its node, e.g. as the element
+ *   before which it is inserted was out of the page, so it is placed at the place requested now.
+ *
+ * The flags of `shown` are of what the mock keeps, see `CxenseShownWidget`, not of what the page shows.
+ *
+ * @param shown The widget of the same id shown or requested for the element before, or `null`.
+ * @param isRequested Whether the page requests it now, i.e. it is not only found in an empty element.
+ * @param place Where it is to be shown for the element.
+ * @returns Action.
+ */
+export function getCxenseWidgetAction(
+    shown: CxenseShownWidget | null,
+    isRequested: boolean,
+    place: string,
+): CxenseWidgetAction {
+    if (!shown) {
+        return 'request';
+    }
+    const isReceivedOnly = shown.isReceived && !shown.isPlaced;
+    if (!isRequested) {
+        return isReceivedOnly ? 'place' : 'none';
+    }
+    if (!shown.isRequested) {
+        return shown.place === place && shown.isPlaced && shown.isInElement ? 'release' : 'move';
+    }
+    return isReceivedOnly ? 'placeRequested' : 'none';
+}
+
+/**
  * Returns a copy of a response of the widget API of Cxense with only the fields of its items which
  * `getCxenseWidgetItems()` reads, so that a response which is kept, e.g. for other elements of the widget,
  * does not keep its templates, styles and other data. The items are the same for `getCxenseWidgetItems()`:

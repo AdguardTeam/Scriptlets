@@ -1,5 +1,6 @@
 import {
     getCxenseSearchRequest,
+    getCxenseWidgetAction,
     getCxenseWidgetData,
     getCxenseWidgetItems,
     getThrownValueMessage,
@@ -1002,38 +1003,47 @@ export function Cxense(source: Source) {
          */
         const showWidget = (widgetId: string, target: Element, place: WidgetPlace, isRequested: boolean) => {
             const records = widgetsOfElements.get(target) || [];
-            for (let i = 0; i < records.length; i += 1) {
-                const shown = records[i];
-                if (shown.widgetId === widgetId) {
-                    if (!isRequested) {
-                        // found again, e.g. the element is named after the widget again, while it has been
-                        // received for another name; it is shown if the content is still the one seen
-                        if (shown.host && !shown.node) {
-                            placeWidget(target, shown);
-                        }
-                        return;
-                    }
-                    if (!shown.isRequested) {
-                        // found in the empty element before the page has requested it
-                        shown.isRequested = true;
-                        if (shown.place === place && !!shown.node && shown.node.parentNode === target) {
-                            // already where the page requests it, so it is not moved anymore
-                            releaseWidget(shown);
-                        } else {
-                            // also if it is not shown, e.g. as the page has changed the element meanwhile
-                            moveWidget(target, shown, place);
-                        }
-                    } else if (shown.host && !shown.node) {
-                        // received while it could not be shown, e.g. while the element before which
-                        // it is inserted was out of the page, so it is shown when the page requests it again
-                        shown.place = place;
-                        placeWidget(target, shown);
-                    }
-                    return;
+            let shown: WidgetRecord | null = null;
+            for (let i = 0; i < records.length && !shown; i += 1) {
+                if (records[i].widgetId === widgetId) {
+                    shown = records[i];
                 }
             }
-            // also if the widget cannot be shown there, so that e.g. a hidden element before which
-            // the page shows the widget is not taken for an empty element named after it
+            const action = getCxenseWidgetAction(shown && {
+                isRequested: shown.isRequested,
+                place: shown.place,
+                isReceived: !!shown.host,
+                isPlaced: !!shown.node,
+                isInElement: !!shown.node && shown.node.parentNode === target,
+            }, isRequested, place);
+            if (action !== 'request') {
+                // for a result of the helper which does not match, as `shown` is needed below
+                if (!shown) {
+                    return;
+                }
+                if (action === 'place') {
+                    // found again, e.g. the element is named after the widget again, while it has been
+                    // received for another name; it is shown if the content is still the one seen
+                    placeWidget(target, shown);
+                } else if (action === 'release') {
+                    // found in the empty element and shown where the page requests it, so it is not moved anymore
+                    shown.isRequested = true;
+                    releaseWidget(shown);
+                } else if (action === 'move') {
+                    // found in the empty element before the page has requested it; also if it is not shown,
+                    // e.g. as the page has changed the element meanwhile
+                    shown.isRequested = true;
+                    moveWidget(target, shown, place);
+                } else if (action === 'placeRequested') {
+                    // received while it could not be shown, e.g. while the element before which
+                    // it is inserted was out of the page, so it is shown when the page requests it again
+                    shown.place = place;
+                    placeWidget(target, shown);
+                }
+                return;
+            }
+            // a widget which is new for the element is recorded, also if it cannot be shown there, so that
+            // e.g. a hidden element before which the page shows it is not taken for an empty element named after it
             const record: WidgetRecord = {
                 widgetId,
                 place,
@@ -1403,6 +1413,7 @@ Cxense.primaryName = CxenseNames[0];
 
 Cxense.injections = [
     getCxenseSearchRequest,
+    getCxenseWidgetAction,
     getCxenseWidgetData,
     getCxenseWidgetItems,
     getThrownValueMessage,
