@@ -760,6 +760,41 @@ test('The opt-in configuration of the page is applied as by the library', (asser
     );
 });
 
+test('Callbacks of fetchPermissions() answered by a configuration are called directly, as the library', (assert) => {
+    const calls = [];
+    /**
+     * Creates a callback of the page with its own `apply()`, which the library does not use.
+     *
+     * @param {string} label Label of the call.
+     * @returns {Function} Callback.
+     */
+    const createCallback = (label) => {
+        function callback(permissions) {
+            calls.push([label, this, permissions.ecid]);
+        }
+        callback.apply = () => calls.push([label, 'own apply()']);
+        return callback;
+    };
+    // the configuration answers the callbacks which wait: opt-in does not apply
+    run();
+    window.adobe.optIn.fetchPermissions(createCallback('opt-in does not apply'));
+    window.Visitor.getInstance('DIRECT@AdobeOrg', { doesOptInApply: false });
+    // a saved decision completes the opt-in
+    clearGlobalProps(...GLOBALS);
+    removeTestCookies();
+    run();
+    window.adobe.optIn.fetchPermissions(createCallback('saved decision'));
+    window.Visitor.getInstance('DIRECT@AdobeOrg', { doesOptInApply: true, previousPermissions: { ecid: false } });
+    assert.deepEqual(
+        calls,
+        [
+            ['opt-in does not apply', undefined, true],
+            ['saved decision', undefined, false],
+        ],
+        'called without a receiver, not by apply() of the callback',
+    );
+});
+
 test('Mocks _satellite also if another library cannot be mocked', (assert) => {
     // e.g. a global of the page which cannot be changed
     Object.defineProperty(window, 'adobe', {

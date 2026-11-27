@@ -328,6 +328,53 @@ test('adobe.optIn follows the configuration of getInstance(), as the library', (
     assert.false(create(hidden).doesOptInApply, 'property which is not enumerable');
 });
 
+test('fetchPermissions() calls the callback directly, as the library, not by its apply()', (assert) => {
+    const create = (config) => {
+        clearGlobalProps('Visitor', 'adobe', 's_c_il', 's_c_in');
+        run();
+        window.Visitor.getInstance('ABC@AdobeOrg', config);
+        return window.adobe.optIn;
+    };
+    const calls = [];
+    /**
+     * Creates a callback of the page with its own `apply()`, which the library does not use.
+     *
+     * @param {string} label Label of the call.
+     * @returns {Function} Callback.
+     */
+    const createCallback = (label) => {
+        function callback(permissions) {
+            calls.push([label, this, permissions.aa]);
+        }
+        callback.apply = () => calls.push([label, 'own apply()']);
+        return callback;
+    };
+
+    // at once, as the opt-in does not apply
+    create({ doesOptInApply: false }).fetchPermissions(createCallback('at once'));
+    // once the decision is completed, as nothing is pre-approved
+    const pending = create({ doesOptInApply: true });
+    pending.fetchPermissions(createCallback('decision'));
+    pending.approve('aa');
+    // once the changes are completed
+    const changed = create({ doesOptInApply: true, preOptInApprovals: 'false' });
+    changed.fetchPermissions(createCallback('changes'));
+    changed.approve('aa', true);
+    changed.complete();
+    // a callback which is not a function, as the library, which throws then, while the mock does not
+    create({ doesOptInApply: false }).fetchPermissions({ apply: () => calls.push(['object', 'own apply()']) });
+
+    assert.deepEqual(
+        calls,
+        [
+            ['at once', undefined, true],
+            ['decision', undefined, true],
+            ['changes', undefined, true],
+        ],
+        'called without a receiver, not by apply() of the callback',
+    );
+});
+
 test('adobe.optIn: deferred changes, listeners', (assert) => {
     run();
     window.Visitor.getInstance(ORG);

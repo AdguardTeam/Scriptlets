@@ -662,6 +662,15 @@ export function mockAdobeVisitor(isOptInCreated?: boolean): boolean {
             return names.length > 0 && names.every((name) => approvals[name] === true);
         };
         /**
+         * Calls a callback of `fetchPermissions()` with the permissions, as the library calls it directly,
+         * not by its `apply()`, unlike the listeners of `on()`.
+         *
+         * @param callback Callback of the page.
+         */
+        const callWithPermissions = (callback: unknown) => {
+            runProtected(() => (callback as (value: PlainRecord) => unknown)(permissions), []);
+        };
+        /**
          * Sets the status `complete` and, in the order of the library, notifies the listeners of `complete`,
          * stores the permissions, and calls the callbacks of `fetchPermissions()` which wait for it, once.
          *
@@ -681,7 +690,7 @@ export function mockAdobeVisitor(isOptInCreated?: boolean): boolean {
             // the subscribed ones have been called as listeners
             const callbacks = waitingCallbacks.filter((waiting) => !waiting.listener);
             waitingCallbacks = [];
-            callbacks.forEach((waiting) => runProtected(waiting.callback, [permissions]));
+            callbacks.forEach((waiting) => callWithPermissions(waiting.callback));
         };
         /**
          * Completes the changes of the permissions, which become the current ones, as `complete()`
@@ -780,7 +789,7 @@ export function mockAdobeVisitor(isOptInCreated?: boolean): boolean {
                     return isAnsweredNow || (hasDecision && waiting.wasPending);
                 });
                 waitingCallbacks = waitingCallbacks.filter((waiting) => answered.indexOf(waiting) === -1);
-                answered.forEach((waiting) => runProtected(waiting.callback, [permissions]));
+                answered.forEach((waiting) => callWithPermissions(waiting.callback));
             }
             if (hasCompleted && storageSettings) {
                 storePermissions(Object.assign({}, initialPermissions, completedChanges), storageSettings);
@@ -842,7 +851,7 @@ export function mockAdobeVisitor(isOptInCreated?: boolean): boolean {
         optIn.fetchPermissions = (callback: unknown, shouldAutoSubscribe?: unknown) => {
             const added = shouldAutoSubscribe ? addListener('complete', callback) : undefined;
             if (isAnsweredAtOnce()) {
-                runProtected(callback, [permissions]);
+                callWithPermissions(callback);
             } else {
                 // the visitor has not decided yet
                 waitingCallbacks.push({ callback, listener: added, wasPending: !!optIn.isPending });
