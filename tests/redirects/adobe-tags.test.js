@@ -110,7 +110,6 @@ test('Installs _satellite and the libraries which a Tags library contains', asyn
     assert.strictEqual(typeof window.adobe.target.getOffer, 'function', 'adobe.target');
     assert.strictEqual(typeof window.adobe.OptInCategories, 'object', 'adobe.OptInCategories');
     assert.strictEqual(window.s, undefined, 'no tracker s, as it is created by the rules of the site');
-    await sleep(10);
 });
 
 test('Page calls do not throw and do nothing', (assert) => {

@@ -735,12 +735,14 @@ Project-specific rules:
   is not configurable outside of tests, so the page cannot replace it. It is
   tested without the wrapper in `tests/helpers/spoofed-clicks-property.spec.ts`.
 
-- Tests MUST NOT leave observers or timers running after they end, as all
-  tests of a suite run in one page. Tests of resources which keep watching the
-  page without an API to stop it, as the mocked library does, e.g. the dynamic
-  watchers of `kameleoon` or `observeSelector()` of `optimizely`, SHOULD call
-  `trackPageWatchers()` from `tests/helpers.js` in `beforeEach` and the function
-  which it returns in `afterEach`.
+- Tests MUST NOT leave observers, timers or listeners of `window` and
+  `document` running after they end, as all tests of a suite run in one page,
+  and the tests dispatch events such as `load` or `DOMContentLoaded` themselves.
+  Tests of resources which keep watching the page without an API to stop it, as
+  the mocked library does, e.g. the dynamic watchers of `kameleoon`,
+  `observeSelector()` of `optimizely` or the startup events of `adobe-target`,
+  SHOULD call `trackPageWatchers()` from `tests/helpers.js` in `beforeEach` and
+  the function which it returns in `afterEach`.
 
 - Behavior which depends on the order of calls of the page, e.g. the opt-in
   service of `adobe-tags`, whose storage the page may enable before or after

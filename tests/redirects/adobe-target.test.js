@@ -4,6 +4,7 @@ import {
     evalWrapper,
     getRedirectsInstance,
     sleep,
+    trackPageWatchers,
 } from '../helpers';
 
 const { test, module } = QUnit;
@@ -30,7 +31,16 @@ const before = async () => {
     redirects = await getRedirectsInstance();
 };
 
+// The resource dispatches its startup events from a timer, and observes the page for prehiding styles until
+// it has loaded, which does not happen again in the tests, so they are stopped after each test.
+let stopPageWatchers = () => {};
+
+const beforeEach = () => {
+    stopPageWatchers = trackPageWatchers();
+};
+
 const afterEach = () => {
+    stopPageWatchers();
     clearGlobalProps(...GLOBALS);
     PREHIDING_IDS.forEach((id) => {
         const style = document.getElementById(id);
@@ -41,7 +51,7 @@ const afterEach = () => {
     delete document.readyState;
 };
 
-module(name, { before, afterEach });
+module(name, { before, beforeEach, afterEach });
 
 const runRedirect = () => {
     evalWrapper(redirects.getRedirect(name).content);
@@ -409,9 +419,6 @@ test('registerExtension() makes the extension available, as at.js 1.x', (assert)
 
 test('Dispatches the events of a page load without offers', async (assert) => {
     const recorder = recordEvents();
-    // events of the resources run by the previous tests
-    await sleep(20);
-    recorder.events.length = 0;
     try {
         runRedirect();
         assert.deepEqual(recorder.events, [], 'not synchronously');
@@ -434,9 +441,6 @@ test('Dispatches the events of a page load without offers', async (assert) => {
 
 test('Dispatches the events of a page load once the document is parsed, if it is loading', async (assert) => {
     const recorder = recordEvents();
-    // events of the resources run by the previous tests
-    await sleep(20);
-    recorder.events.length = 0;
     try {
         // as at document start, when the scriptlet runs before the inline scripts of the page
         Object.defineProperty(document, 'readyState', { configurable: true, get: () => 'loading' });
@@ -464,8 +468,6 @@ test('Dispatches the events of a page load once the document is parsed, if it is
 
 test('Calls before the startup events are completed after them, as at.js runs before them', async (assert) => {
     const recorder = recordEvents();
-    await sleep(20);
-    recorder.events.length = 0;
     const calls = [];
     try {
         Object.defineProperty(document, 'readyState', { configurable: true, get: () => 'loading' });
@@ -516,8 +518,6 @@ test('Calls before the startup events are completed after them, as at.js runs be
 
 test('No startup events if at.js of the page replaces the mock before they are dispatched', async (assert) => {
     const recorder = recordEvents();
-    await sleep(20);
-    recorder.events.length = 0;
     const calls = [];
     try {
         Object.defineProperty(document, 'readyState', { configurable: true, get: () => 'loading' });

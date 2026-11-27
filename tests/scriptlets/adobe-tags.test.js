@@ -1,5 +1,5 @@
 /* eslint-disable no-underscore-dangle */
-import { clearGlobalProps, runScriptlet } from '../helpers';
+import { clearGlobalProps, runScriptlet, trackPageWatchers } from '../helpers';
 
 const { test, module } = QUnit;
 const name = 'adobe-tags';
@@ -24,13 +24,20 @@ const GLOBALS = [
     'mboxUpdate',
 ];
 
+// The mock of at.js, which the scriptlet contains, dispatches its events from a timer, and observes the page
+// for prehiding styles until it has loaded, which does not happen again in the tests, so they are stopped
+// after each test.
+let stopPageWatchers = () => {};
+
 const beforeEach = () => {
+    stopPageWatchers = trackPageWatchers();
     window.__debug = () => {
         window.hit = 'FIRED';
     };
 };
 
 const afterEach = () => {
+    stopPageWatchers();
     clearGlobalProps(...GLOBALS);
     const style = document.getElementById('alloy-prehiding');
     if (style) {
