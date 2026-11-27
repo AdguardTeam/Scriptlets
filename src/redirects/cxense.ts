@@ -108,6 +108,20 @@ type AnyRecord = Record<string, any>;
 type WidgetPlace = 'into' | 'append' | 'before';
 
 /**
+ * Whether images of an origin can be requested: not asked yet, asked by the first image, which the others
+ * wait for, allowed by the origin, i.e. it allows cross-origin requests, or refused.
+ */
+type ImageHostState = 'new' | 'pending' | 'allowed' | 'refused';
+
+/**
+ * Images of an origin: whether they can be requested, and the images which wait for the answer.
+ */
+type ImageHost = {
+    state: ImageHostState;
+    waiting: { link: Element; url: string }[];
+};
+
+/**
  * Widget which is requested for an element.
  */
 type WidgetRecord = {
@@ -567,8 +581,8 @@ export function Cxense(source: Source) {
         // images of the links which are not near the viewport yet
         const imagesOfLinks = new WeakMap<Element, string>();
         let imageObserver: IntersectionObserver | null | undefined;
-        // whether images of an origin can be requested, and the images which wait for the answer
-        const imageHosts: Record<string, { state: string; waiting: { link: Element; url: string }[] }> = {};
+        // images of each origin, see `ImageHost`
+        const imageHosts: Record<string, ImageHost> = {};
 
         /**
          * Returns the hosts of the images of the page, from which images of widget items may be requested
@@ -663,7 +677,7 @@ export function Cxense(source: Source) {
                 requestImage(link, url, noopFunc);
                 return;
             }
-            const host = hasOwn(imageHosts, origin) ? imageHosts[origin] : { state: 'new', waiting: [] };
+            const host: ImageHost = hasOwn(imageHosts, origin) ? imageHosts[origin] : { state: 'new', waiting: [] };
             imageHosts[origin] = host;
             if (host.state === 'allowed') {
                 requestImage(link, url, noopFunc);
