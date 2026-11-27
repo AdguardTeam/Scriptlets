@@ -29,7 +29,7 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
   e.g. video players; with `isOptInStorageEnabled`, they store the decision of the visitor in the `adobeujs-optin`
   cookie, as the library.
 - `adobe-tags` redirect resource and scriptlet which mock the library of Adobe Tags, `_satellite`,
-  with the Adobe libraries which it usually contains, so it sets the cookie of `adobe-visitor` as well,
+  with the Adobe libraries which it usually contains, so it sets the cookies of `adobe-visitor` as well,
   and show the page hidden by the prehiding snippet of Adobe Target or of the Adobe Web SDK at once [#588].
 - `cxense` redirect resource and scriptlet which mock `cx.js` and `cx.cce.js` of Cxense (Piano),
   so that pages which use them work without them, including the Cxense site search, and widgets
