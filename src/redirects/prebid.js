@@ -24,7 +24,8 @@ import {
  * commands which the page has queued before, e.g. `pbjs.que.push(function () { pbjs.requestBids(…); })`.
  * Commands which they push are run after them. `addAdUnits()` and `removeAdUnit()` change `pbjs.adUnits`.
  * `requestBids()` calls `bidsBackHandler` and returns a promise as Prebid.js when no bid is received, i.e.
- * with empty bids if there are ad units, or without bids if there are none.
+ * with empty bids if there are ad units, or without bids if there are none. `bidsBackHandler` is called after
+ * `requestBids()` returns, and before its promise is fulfilled, as by an auction of Prebid.js which waits for bidders.
  * As Prebid.js, the resource does nothing if `pbjs` is already loaded, e.g. by a scriptlet.
  *
  * ### Examples
@@ -106,8 +107,17 @@ export function Prebid(source) {
             if (hasAdUnits) {
                 auctionId = options.auctionId || randomUuid();
             }
-            runProtected(options.bidsBackHandler, [bids, timedOut, auctionId]);
-            return Promise.resolve({ bids, timedOut, auctionId });
+            // read when it is called, as Prebid.js, e.g. if the page changes the options right after the call
+            const handler = options.bidsBackHandler;
+            // as an auction of Prebid.js which waits for bidders, `bidsBackHandler` is called after `requestBids()`
+            // returns, e.g. so that a variable which the page assigns its result to is set, and directly,
+            // before the promise is fulfilled
+            return Promise.resolve().then(() => {
+                if (typeof handler === 'function') {
+                    runProtected(() => handler(bids, timedOut, auctionId), []);
+                }
+                return { bids, timedOut, auctionId };
+            });
         },
         // https://docs.prebid.org/dev-docs/publisher-api-reference/removeAdUnit.html
         removeAdUnit(codes) {

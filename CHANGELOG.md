@@ -82,7 +82,8 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
   with more frames than the browser allows.
 - `prebid` redirect resource and scriptlet replacing the `pbjs` object of the page and dropping the commands
   which the page has queued before it is run, not calling `bidsBackHandler` of an object of another frame,
-  and `requestBids()` not returning a promise, nor empty bids of an auction with ad units.
+  calling `bidsBackHandler` before `requestBids()` returns, and `requestBids()` not returning a promise,
+  nor empty bids of an auction with ad units.
 
 ### Security
 

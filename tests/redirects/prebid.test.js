@@ -14,7 +14,7 @@ const afterEach = () => {
 
 module(name, { before, afterEach });
 
-test('Prebid mocked', (assert) => {
+test('Prebid mocked', async (assert) => {
     evalWrapper(redirects.getRedirect(name).content);
 
     const { pbjs } = window;
@@ -40,12 +40,9 @@ test('Prebid mocked', (assert) => {
     assert.strictEqual(typeof pbjs.setConfig, 'function', 'setConfig mocked');
     assert.strictEqual(typeof pbjs.setTargetingForGPTAsync, 'function', 'setTargetingForGPTAsync mocked');
 
-    const bid = {
-        bidsBackHandler() {
-            assert.true(true, 'requestBids callback mocked');
-        },
-    };
-    pbjs.requestBids(bid);
+    const calls = [];
+    await pbjs.requestBids({ bidsBackHandler: () => calls.push('bidsBackHandler') });
+    assert.deepEqual(calls, ['bidsBackHandler'], 'requestBids callback mocked');
 });
 
 test('Mocks pbjs.rp of the Magnite wrapper, so that video players are started', (assert) => {
@@ -105,7 +102,7 @@ test('Runs the commands pushed to the queues', (assert) => {
     assert.strictEqual(pbjs.cmd.push.length, 1, 'cmd.push.length');
 });
 
-test('Keeps the object of the page and runs the commands queued before, as Prebid.js', (assert) => {
+test('Keeps the object of the page and runs the commands queued before, as Prebid.js', async (assert) => {
     const calls = [];
     // as pages, before Prebid.js is loaded
     window.pbjs = window.pbjs || {};
@@ -116,10 +113,11 @@ test('Keeps the object of the page and runs the commands queued before, as Prebi
     const adUnits = [{ code: 'ad' }];
     pbjs.adUnits = adUnits;
     const { que, cmd } = pbjs;
+    let requested;
     const first = () => {
         calls.push('que');
         pbjs.que.push(() => calls.push('pushed by a command'));
-        pbjs.requestBids({ bidsBackHandler: (...args) => calls.push(`bidsBackHandler ${args.length}`) });
+        requested = pbjs.requestBids({ bidsBackHandler: (...args) => calls.push(`bidsBackHandler ${args.length}`) });
     };
     pbjs.que.push(first);
     pbjs.cmd.push(() => calls.push('cmd'));
@@ -131,12 +129,13 @@ test('Keeps the object of the page and runs the commands queued before, as Prebi
     pbjs.que.push(first);
 
     evalWrapper(redirects.getRedirect(name).content);
+    await requested;
     assert.deepEqual(calls, [
         'que',
-        'bidsBackHandler 3',
         'after error',
         'cmd',
         'pushed by a command',
+        'bidsBackHandler 3',
     ], 'commands are run in order, once, errors of the page are caught, pushed ones after them');
     assert.strictEqual(window.pbjs, pbjs, 'object of the page is kept');
     assert.strictEqual(pbjs.pageValue, 'value', 'with its properties');
@@ -182,8 +181,9 @@ test('requestBids() calls bidsBackHandler of an object of another frame and retu
     frameArg.bidsBackHandler = (...args) => calls.push(args);
     const result = window.pbjs.requestBids(frameArg);
     frame.remove();
+    const value = await result;
     assert.deepEqual(calls, [[undefined, undefined, undefined]], 'bidsBackHandler is called without bids');
-    assert.deepEqual(await result, {
+    assert.deepEqual(value, {
         bids: undefined,
         timedOut: undefined,
         auctionId: undefined,
@@ -192,17 +192,51 @@ test('requestBids() calls bidsBackHandler of an object of another frame and retu
     // e.g. a function with options as its properties
     const callable = () => {};
     callable.bidsBackHandler = () => calls.push('callable');
-    window.pbjs.requestBids(callable);
+    await window.pbjs.requestBids(callable);
     assert.strictEqual(calls[1], 'callable', 'bidsBackHandler of a function is called, as by Prebid.js');
 
-    window.pbjs.requestBids();
-    window.pbjs.requestBids(null);
-    window.pbjs.requestBids({
+    await window.pbjs.requestBids();
+    await window.pbjs.requestBids(null);
+    await window.pbjs.requestBids({ bidsBackHandler: 'not a function' });
+    const thrown = await window.pbjs.requestBids({
         bidsBackHandler() {
             throw new Error('error of the page');
         },
     });
-    assert.ok(true, 'errors of the page and invalid arguments are ignored');
+    assert.strictEqual(thrown.bids, undefined, 'errors of the page and invalid arguments are ignored');
+});
+
+test('requestBids() calls bidsBackHandler after it returns, before its promise is fulfilled', async (assert) => {
+    evalWrapper(redirects.getRedirect(name).content);
+    const { pbjs } = window;
+    pbjs.addAdUnits({ code: 'div-1', bids: [{ bidder: 'appnexus' }] });
+    const calls = [];
+    const receivers = [];
+    const options = {
+        // as Prebid.js, it is called directly
+        bidsBackHandler(bids) {
+            receivers.push(this);
+            calls.push(`bidsBackHandler ${JSON.stringify(bids)}`);
+            // run before the page resumes only if the promise is still pending while the handler runs
+            Promise.resolve().then(() => calls.push('microtask of bidsBackHandler'));
+        },
+    };
+    // e.g. `const auction = pbjs.requestBids({ bidsBackHandler: () => auction.then(…) })`
+    const result = pbjs.requestBids(options);
+    calls.push('returned');
+    // read when it is called, as Prebid.js
+    options.bidsBackHandler = () => calls.push('changed handler');
+    pbjs.removeAdUnit();
+    const value = await result;
+    calls.push('promise');
+    assert.deepEqual(calls, [
+        'returned',
+        'bidsBackHandler {}',
+        'microtask of bidsBackHandler',
+        'promise',
+    ], 'in the order of Prebid.js, the promise is fulfilled after the handler');
+    assert.deepEqual(value.bids, {}, 'with the ad units of the call');
+    assert.deepEqual(receivers, [undefined], 'without a receiver');
 });
 
 test('Does nothing if pbjs is already loaded, e.g. by a scriptlet', (assert) => {
