@@ -25,6 +25,12 @@ const runRedirect = () => {
     evalWrapper(redirects.getRedirect(name).content);
 };
 
+test('Checking if alias names work', (assert) => {
+    const code = redirects.getRedirect(name).content;
+    assert.strictEqual(redirects.getRedirect('ubo-piano-analytics.js').content, code, 'ubo- prefixed name - ok');
+    assert.strictEqual(redirects.getRedirect('piano-analytics.js').content, code, 'ubo name - ok');
+});
+
 test('Installs the API, which the page uses without a check', (assert) => {
     runRedirect();
     const { pa } = window;

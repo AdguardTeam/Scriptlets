@@ -99,6 +99,12 @@ const addHider = (id) => {
     return style;
 };
 
+test('Checking if alias names work', (assert) => {
+    const code = redirects.getRedirect(name).content;
+    assert.strictEqual(redirects.getRedirect('ubo-chartbeat.js').content, code, 'ubo- prefixed name - ok');
+    assert.strictEqual(redirects.getRedirect('chartbeat.js').content, code, 'ubo name - ok');
+});
+
 test('Installs the API, and removes the styles which hide the page', (assert) => {
     const other = addHider('other-flicker-style');
     HIDER_IDS.forEach(addHider);

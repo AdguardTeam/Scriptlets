@@ -62,6 +62,12 @@ const runSnippet = (globalName, para) => {
     }({ ...para, name: globalName }));
 };
 
+test('Checking if alias names work', (assert) => {
+    const code = redirects.getRedirect(name).content;
+    assert.strictEqual(redirects.getRedirect('ubo-sensors-analytics.js').content, code, 'ubo- prefixed name - ok');
+    assert.strictEqual(redirects.getRedirect('sensors-analytics.js').content, code, 'ubo name - ok');
+});
+
 test('Installs the API, which the page uses without a check', (assert) => {
     runRedirect();
     const sensors = window[GLOBAL_NAME];

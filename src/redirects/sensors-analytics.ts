@@ -28,6 +28,9 @@ import { type Source } from '../scriptlets';
  * as by the SDK. If the SDK or the mock is already on the page, nothing is changed.
  * No requests are sent, and no cookies or storage items are set.
  *
+ * Related UBO redirect resource:
+ * https://github.com/gorhill/uBlock/blob/master/src/web_accessible_resources/sensors-analytics.js
+ *
  * ### Examples
  *
  * ```adblock

@@ -51,6 +51,9 @@ import { type Source } from '../scriptlets';
  * of a queue which cannot have it, e.g. a frozen one, are run again by another run, as by the SDK.
  * No requests are sent, and no cookies or storage items are set.
  *
+ * Related UBO redirect resource:
+ * https://github.com/gorhill/uBlock/blob/master/src/web_accessible_resources/piano-analytics.js
+ *
  * ### Examples
  *
  * ```adblock

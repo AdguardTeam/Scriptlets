@@ -27,6 +27,9 @@ import { type Source } from '../scriptlets';
  * If `pSUPERFLY` is already on the page, e.g. as the real `chartbeat.js` is loaded, it is kept,
  * and only the styles of the flicker control are removed.
  *
+ * Related UBO redirect resource:
+ * https://github.com/gorhill/uBlock/blob/master/src/web_accessible_resources/chartbeat.js
+ *
  * ### Examples
  *
  * ```adblock
