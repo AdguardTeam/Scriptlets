@@ -207,6 +207,21 @@ export const clearCookie = (cName) => {
     document.cookie = `${cName}=; path=/; max-age=0`;
 };
 
+/**
+ * Removes the cookies of the Visitor API of Adobe which the tests of the Adobe resources may leave, i.e.
+ * `AMCV_<orgId>`, which the mocks set, `AMCVS_<orgId>`, and `adobeujs-optin`, the stored decision of its
+ * opt-in service, e.g. if a test fails before its own cleanup.
+ */
+export const removeAdobeCookies = () => {
+    document.cookie.split(';').map((cookie) => cookie.split('=')[0].trim())
+        .filter((cookieName) => {
+            return cookieName.startsWith('AMCV_') || cookieName.startsWith('AMCVS_') || cookieName === 'adobeujs-optin';
+        })
+        .forEach((cookieName) => {
+            document.cookie = `${cookieName}=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT`;
+        });
+};
+
 export const isSafariBrowser = () => navigator.vendor === 'Apple Computer, Inc.';
 
 export const PANEL_ID = 'panel';

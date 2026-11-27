@@ -3,6 +3,7 @@ import {
     clearGlobalProps,
     evalWrapper,
     getRedirectsInstance,
+    removeAdobeCookies,
     sleep,
 } from '../helpers';
 
@@ -45,7 +46,7 @@ const removeAmcvCookies = () => {
 
 const afterEach = () => {
     clearGlobalProps(...GLOBALS);
-    removeAmcvCookies();
+    removeAdobeCookies();
 };
 
 module(name, { before, afterEach });

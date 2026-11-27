@@ -1,5 +1,5 @@
 /* eslint-disable no-underscore-dangle */
-import { clearGlobalProps, runScriptlet } from '../helpers';
+import { clearGlobalProps, removeAdobeCookies, runScriptlet } from '../helpers';
 
 const { test, module } = QUnit;
 const name = 'adobe-visitor';
@@ -14,6 +14,7 @@ const beforeEach = () => {
 
 const afterEach = () => {
     clearGlobalProps(...GLOBALS);
+    removeAdobeCookies();
 };
 
 module(name, { beforeEach, afterEach });

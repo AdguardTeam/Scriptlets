@@ -3,6 +3,7 @@ import {
     clearGlobalProps,
     evalWrapper,
     getRedirectsInstance,
+    removeAdobeCookies,
     sleep,
     trackPageWatchers,
 } from '../helpers';
@@ -59,6 +60,7 @@ const afterEach = () => {
     stopPageWatchers();
     clearGlobalProps(...GLOBALS);
     removeTestCookies();
+    removeAdobeCookies();
     PREHIDING_IDS.forEach((id) => {
         const style = document.getElementById(id);
         if (style) {
