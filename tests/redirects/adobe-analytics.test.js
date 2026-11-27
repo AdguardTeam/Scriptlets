@@ -3,6 +3,7 @@ import {
     clearGlobalProps,
     evalWrapper,
     getRedirectsInstance,
+    recordPageEffects,
     sleep,
 } from '../helpers';
 
@@ -285,28 +286,7 @@ test('Keeps the real library and installs only the missing parts', (assert) => {
 });
 
 test('No requests, cookies or storage items', async (assert) => {
-    const calls = [];
-    const record = (label) => () => {
-        calls.push(label);
-    };
-    const nativeFetch = window.fetch;
-    const nativeOpen = XMLHttpRequest.prototype.open;
-    const nativeSetItem = Storage.prototype.setItem;
-    const nativeCreateElement = document.createElement;
-    window.fetch = record('fetch');
-    XMLHttpRequest.prototype.open = record('XMLHttpRequest');
-    navigator.sendBeacon = record('sendBeacon');
-    Storage.prototype.setItem = record('setItem');
-    document.createElement = function (...args) {
-        calls.push(`createElement:${args[0]}`);
-        return nativeCreateElement.apply(document, args);
-    };
-    Object.defineProperty(document, 'cookie', {
-        configurable: true,
-        get: () => '',
-        set: record('cookie'),
-    });
-    const resourcesBefore = performance.getEntriesByType('resource').length;
+    const recorder = recordPageEffects();
     try {
         runRedirect();
         const s = window.s_gi('rsid');
@@ -320,14 +300,8 @@ test('No requests, cookies or storage items', async (assert) => {
         s.clearVars();
         await sleep(20);
 
-        assert.deepEqual(calls, [], 'no request, cookie, storage or element creation');
-        assert.strictEqual(performance.getEntriesByType('resource').length, resourcesBefore, 'no resource is loaded');
+        assert.deepEqual(recorder.getRecords(), [], 'no request, cookie, storage item, element or resource');
     } finally {
-        window.fetch = nativeFetch;
-        XMLHttpRequest.prototype.open = nativeOpen;
-        delete navigator.sendBeacon;
-        Storage.prototype.setItem = nativeSetItem;
-        delete document.createElement;
-        delete document.cookie;
+        recorder.stop();
     }
 });

@@ -444,6 +444,136 @@ export const trackPageWatchers = () => {
 };
 
 /**
+ * Records what a resource which must not track the visitor does on the page while a test runs, until it is stopped:
+ * requests, i.e. `fetch()`, `XMLHttpRequest`, `navigator.sendBeacon()` and `Image`, which are not sent, cookies
+ * and storage items, which are not set, created elements, nodes added to or removed from the page outside
+ * the QUnit report, changed lengths of the storages, and loaded resources.
+ *
+ * @returns {{
+ *     record: (label: string) => Function,
+ *     getRecords: () => string[],
+ *     stop: Function,
+ * }} `record()` returns a function which records its label, e.g. a callback which must not be called,
+ * `getRecords()` returns all records, e.g. `cookie:<value>`, `added:DIV` or `resource:<url>`, and `stop()`
+ * restores the page, once.
+ * @throws {Error} If the page cannot be recorded, after what has been replaced before is restored.
+ */
+export const recordPageEffects = () => {
+    const records = [];
+    const resources = [];
+    const record = (label) => () => {
+        records.push(label);
+    };
+    const storageLengths = [localStorage.length, sessionStorage.length];
+    // functions which restore what has been replaced, in the order of the replacements
+    const restores = [];
+    /**
+     * Replaces a property of an object, and saves its own descriptor, e.g. of a spy of the test, to restore it,
+     * or deletes it if it is inherited.
+     *
+     * @param {object} owner Object, e.g. `navigator`.
+     * @param {string} property Name of the property, e.g. `sendBeacon`.
+     * @param {PropertyDescriptor} descriptor Descriptor of the replacement.
+     */
+    const replace = (owner, property, descriptor) => {
+        const original = Object.getOwnPropertyDescriptor(owner, property);
+        Object.defineProperty(owner, property, { configurable: true, ...descriptor });
+        restores.push(() => {
+            if (original) {
+                Object.defineProperty(owner, property, original);
+            } else {
+                delete owner[property];
+            }
+        });
+    };
+    /**
+     * Records the nodes added to or removed from the page, except the ones of the QUnit report.
+     *
+     * @param {MutationRecord[]} mutations Mutation records.
+     */
+    const recordNodes = (mutations) => {
+        const qunit = document.getElementById('qunit');
+        mutations.forEach((mutation) => {
+            if (qunit && qunit.contains(mutation.target)) {
+                return;
+            }
+            mutation.addedNodes.forEach((node) => records.push(`added:${node.nodeName}`));
+            mutation.removedNodes.forEach((node) => records.push(`removed:${node.nodeName}`));
+        });
+    };
+    /**
+     * Records the loaded resources, which are observed, as the page may clear the buffer of the resource timing.
+     *
+     * @param {PerformanceEntry[]} entries Entries of the resource timing.
+     */
+    const recordResources = (entries) => {
+        entries.forEach((entry) => resources.push(`resource:${entry.name}`));
+    };
+    let observer;
+    let resourceObserver;
+    try {
+        const nativeCreateElement = document.createElement;
+        replace(window, 'fetch', { writable: true, value: record('fetch') });
+        replace(XMLHttpRequest.prototype, 'open', { writable: true, value: record('XMLHttpRequest') });
+        replace(navigator, 'sendBeacon', { writable: true, value: record('sendBeacon') });
+        // a function, as a constructor
+        replace(window, 'Image', {
+            writable: true,
+            value: function Image() {
+                records.push('Image');
+            },
+        });
+        replace(Storage.prototype, 'setItem', { writable: true, value: record('setItem') });
+        replace(document, 'createElement', {
+            writable: true,
+            value: function createElement(...args) {
+                records.push(`createElement:${args[0]}`);
+                return nativeCreateElement.apply(document, args);
+            },
+        });
+        replace(document, 'cookie', {
+            get: () => '',
+            set: (value) => {
+                records.push(`cookie:${value}`);
+            },
+        });
+        observer = new MutationObserver(recordNodes);
+        // the document, so that a replaced root element is recorded as well
+        observer.observe(document, { childList: true, subtree: true });
+        resourceObserver = new PerformanceObserver((list) => recordResources(list.getEntries()));
+        resourceObserver.observe({ type: 'resource' });
+    } catch (e) {
+        if (observer) {
+            observer.disconnect();
+        }
+        restores.forEach((restore) => restore());
+        throw e;
+    }
+    let isStopped = false;
+    return {
+        record,
+        getRecords: () => {
+            recordNodes(observer.takeRecords());
+            recordResources(resourceObserver.takeRecords());
+            const result = records.concat(resources);
+            if (localStorage.length !== storageLengths[0] || sessionStorage.length !== storageLengths[1]) {
+                result.push('storage length');
+            }
+            return result;
+        },
+        stop: () => {
+            if (isStopped) {
+                return;
+            }
+            isStopped = true;
+            observer.disconnect();
+            resourceObserver.disconnect();
+            restores.forEach((restore) => restore());
+        },
+    };
+};
+
+/**
  * Returns a promise which resolves after given delay.
  *
  * @param {number} ms delay in milliseconds

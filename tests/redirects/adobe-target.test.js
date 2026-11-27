@@ -3,6 +3,7 @@ import {
     clearGlobalProps,
     evalWrapper,
     getRedirectsInstance,
+    recordPageEffects,
     sleep,
     trackPageWatchers,
 } from '../helpers';
@@ -588,32 +589,12 @@ test('Removes prehiding styles added later, until the page has loaded', async (a
 });
 
 test('No requests, cookies or storage items', async (assert) => {
-    const calls = [];
-    const record = (label) => () => {
-        calls.push(label);
-    };
-    const nativeFetch = window.fetch;
-    const nativeOpen = XMLHttpRequest.prototype.open;
-    const nativeSetItem = Storage.prototype.setItem;
-    const nativeCreateElement = document.createElement;
-    window.fetch = record('fetch');
-    XMLHttpRequest.prototype.open = record('XMLHttpRequest');
-    navigator.sendBeacon = record('sendBeacon');
-    Storage.prototype.setItem = record('setItem');
-    document.createElement = function (...args) {
-        calls.push(`createElement:${args[0]}`);
-        return nativeCreateElement.apply(document, args);
-    };
-    Object.defineProperty(document, 'cookie', {
-        configurable: true,
-        get: () => '',
-        set: record('cookie'),
-    });
-    const link = nativeCreateElement.call(document, 'a');
+    const link = document.createElement('a');
     link.href = '#tracked';
-    document.body.append(link);
-    const resourcesBefore = performance.getEntriesByType('resource').length;
+    let recorder;
     try {
+        document.body.append(link);
+        recorder = recordPageEffects();
         runRedirect();
         const { target } = window.adobe;
         target.getOffer({ mbox: 'm', success: () => {}, error: () => {} });
@@ -628,15 +609,12 @@ test('No requests, cookies or storage items', async (assert) => {
         target.sendNotifications({ request: {} });
         await sleep(20);
 
-        assert.deepEqual(calls, [], 'no request, cookie, storage or element creation');
-        assert.strictEqual(performance.getEntriesByType('resource').length, resourcesBefore, 'no resource is loaded');
+        assert.deepEqual(recorder.getRecords(), [], 'no request, cookie, storage item, element or resource');
     } finally {
-        window.fetch = nativeFetch;
-        XMLHttpRequest.prototype.open = nativeOpen;
-        delete navigator.sendBeacon;
-        Storage.prototype.setItem = nativeSetItem;
-        delete document.createElement;
-        delete document.cookie;
+        // also if the recorder cannot be created
+        if (recorder) {
+            recorder.stop();
+        }
         link.remove();
     }
 });

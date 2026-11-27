@@ -1,4 +1,9 @@
-import { clearGlobalProps, evalWrapper, getRedirectsInstance } from '../helpers';
+import {
+    clearGlobalProps,
+    evalWrapper,
+    getRedirectsInstance,
+    recordPageEffects,
+} from '../helpers';
 
 const { test, module } = QUnit;
 const name = 'jad';
@@ -173,28 +178,7 @@ test('Keeps the library which is already on the page', (assert) => {
 });
 
 test('No requests, cookies or storage items', (assert) => {
-    const calls = [];
-    const record = (label) => () => {
-        calls.push(label);
-    };
-    const nativeFetch = window.fetch;
-    const nativeOpen = XMLHttpRequest.prototype.open;
-    const nativeSetItem = Storage.prototype.setItem;
-    const nativeImage = window.Image;
-    window.fetch = record('fetch');
-    XMLHttpRequest.prototype.open = record('XMLHttpRequest');
-    navigator.sendBeacon = record('sendBeacon');
-    Storage.prototype.setItem = record('setItem');
-    window.Image = record('Image');
-    Object.defineProperty(document, 'cookie', {
-        configurable: true,
-        get: () => '',
-        set: record('cookie'),
-    });
-    const resourcesBefore = performance.getEntriesByType('resource').length;
-    // elements of the page, i.e. not of the QUnit report
-    const countElements = () => [...document.querySelectorAll('*')].filter((e) => !e.closest('#qunit')).length;
-    const elementsBefore = countElements();
+    const recorder = recordPageEffects();
     try {
         window.jad = { cmd: [() => window.jad.public.setConfig({ page: '/1/site/home' })] };
         runRedirect();
@@ -206,15 +190,8 @@ test('No requests, cookies or storage items', (assert) => {
         pub.setHashedId({ sha256: 'a' });
         pub.getDailymotionAdsParamsForScript(['preroll/player'], () => {});
         pub.getTrailers(() => {});
-        assert.deepEqual(calls, [], 'no request, cookie or storage item');
-        assert.strictEqual(performance.getEntriesByType('resource').length, resourcesBefore, 'no resource is loaded');
-        assert.strictEqual(countElements(), elementsBefore, 'no elements are added');
+        assert.deepEqual(recorder.getRecords(), [], 'no request, cookie, storage item, element or resource');
     } finally {
-        window.fetch = nativeFetch;
-        XMLHttpRequest.prototype.open = nativeOpen;
-        delete navigator.sendBeacon;
-        Storage.prototype.setItem = nativeSetItem;
-        window.Image = nativeImage;
-        delete document.cookie;
+        recorder.stop();
     }
 });

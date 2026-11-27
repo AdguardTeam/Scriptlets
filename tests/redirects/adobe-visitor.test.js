@@ -3,6 +3,7 @@ import {
     clearGlobalProps,
     evalWrapper,
     getRedirectsInstance,
+    recordPageEffects,
     removeAdobeCookies,
     sleep,
 } from '../helpers';
@@ -976,30 +977,7 @@ test('getInstance() sets the AMCV cookie only once the ECID category is approved
 });
 
 test('No requests, cookies or storage items, except the dummy AMCV cookie', async (assert) => {
-    const calls = [];
-    const record = (label) => () => {
-        calls.push(label);
-    };
-    const nativeFetch = window.fetch;
-    const nativeOpen = XMLHttpRequest.prototype.open;
-    const nativeSetItem = Storage.prototype.setItem;
-    const nativeCreateElement = document.createElement;
-    window.fetch = record('fetch');
-    XMLHttpRequest.prototype.open = record('XMLHttpRequest');
-    navigator.sendBeacon = record('sendBeacon');
-    Storage.prototype.setItem = record('setItem');
-    document.createElement = function createElement(...args) {
-        calls.push(`createElement:${args[0]}`);
-        return nativeCreateElement.apply(document, args);
-    };
-    Object.defineProperty(document, 'cookie', {
-        configurable: true,
-        get: () => '',
-        set: (value) => {
-            calls.push(`cookie:${value}`);
-        },
-    });
-    const resourcesBefore = performance.getEntriesByType('resource').length;
+    const recorder = recordPageEffects();
     try {
         run();
         const visitor = window.Visitor.getInstance(ORG, { trackingServer: 'metrics.example.org' });
@@ -1012,17 +990,11 @@ test('No requests, cookies or storage items, except the dummy AMCV cookie', asyn
         window.adobe.optIn.approveAll();
         await sleep(20);
 
-        assert.deepEqual(calls, [
+        assert.deepEqual(recorder.getRecords(), [
             `cookie:AMCV_${ORG}=MCMID|${'0'.repeat(38)}; path=/`,
-        ], 'only the session cookie with the dummy id, no request, storage or element creation');
-        assert.strictEqual(performance.getEntriesByType('resource').length, resourcesBefore, 'no resource is loaded');
+        ], 'only the session cookie with the dummy id, no request, storage item, element or resource');
     } finally {
-        window.fetch = nativeFetch;
-        XMLHttpRequest.prototype.open = nativeOpen;
-        delete navigator.sendBeacon;
-        Storage.prototype.setItem = nativeSetItem;
-        delete document.createElement;
-        delete document.cookie;
+        recorder.stop();
     }
 });
 

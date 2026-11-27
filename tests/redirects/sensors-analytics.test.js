@@ -3,6 +3,7 @@ import {
     clearGlobalProps,
     evalWrapper,
     getRedirectsInstance,
+    recordPageEffects,
     sleep,
 } from '../helpers';
 
@@ -477,30 +478,7 @@ test('Keeps the SDK or the mock which is already on the page', (assert) => {
 });
 
 test('No requests, cookies, storage items or elements', async (assert) => {
-    const calls = [];
-    const record = (label) => () => {
-        calls.push(label);
-    };
-    const nativeFetch = window.fetch;
-    const nativeOpen = XMLHttpRequest.prototype.open;
-    const nativeSetItem = Storage.prototype.setItem;
-    const nativeCreateElement = document.createElement;
-    const nativeImage = window.Image;
-    window.fetch = record('fetch');
-    XMLHttpRequest.prototype.open = record('XMLHttpRequest');
-    navigator.sendBeacon = record('sendBeacon');
-    Storage.prototype.setItem = record('setItem');
-    window.Image = record('Image');
-    document.createElement = function (...args) {
-        calls.push(`createElement:${args[0]}`);
-        return nativeCreateElement.apply(document, args);
-    };
-    Object.defineProperty(document, 'cookie', {
-        configurable: true,
-        get: () => '',
-        set: record('cookie'),
-    });
-    const resourcesBefore = performance.getEntriesByType('resource').length;
+    const recorder = recordPageEffects();
     try {
         runSnippet('sensors', { server_url: 'https://example.org/sa' });
         window.sensors.quick('autoTrack');
@@ -515,15 +493,8 @@ test('No requests, cookies, storage items or elements', async (assert) => {
         sensors.use('PageLeave', {});
         await sleep(20);
 
-        assert.deepEqual(calls, [], 'no request, cookie, storage or element creation');
-        assert.strictEqual(performance.getEntriesByType('resource').length, resourcesBefore, 'no resource is loaded');
+        assert.deepEqual(recorder.getRecords(), [], 'no request, cookie, storage item, element or resource');
     } finally {
-        window.fetch = nativeFetch;
-        XMLHttpRequest.prototype.open = nativeOpen;
-        delete navigator.sendBeacon;
-        Storage.prototype.setItem = nativeSetItem;
-        window.Image = nativeImage;
-        delete document.createElement;
-        delete document.cookie;
+        recorder.stop();
     }
 });

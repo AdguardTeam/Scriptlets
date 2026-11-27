@@ -3,6 +3,7 @@ import {
     clearGlobalProps,
     evalWrapper,
     getRedirectsInstance,
+    recordPageEffects,
     sleep,
 } from '../helpers';
 
@@ -344,40 +345,7 @@ test('Runs functions of the legacy queue', (assert) => {
 });
 
 test('No requests, cookies or storage items', async (assert) => {
-    const calls = [];
-    const record = (label) => () => {
-        calls.push(label);
-    };
-    const nativeFetch = window.fetch;
-    const nativeOpen = XMLHttpRequest.prototype.open;
-    const nativeSetItem = Storage.prototype.setItem;
-    const nativeCreateElement = document.createElement;
-    window.fetch = record('fetch');
-    XMLHttpRequest.prototype.open = record('XMLHttpRequest');
-    navigator.sendBeacon = record('sendBeacon');
-    Storage.prototype.setItem = record('setItem');
-    document.createElement = function (...args) {
-        calls.push(`createElement:${args[0]}`);
-        return nativeCreateElement.apply(document, args);
-    };
-    Object.defineProperty(document, 'cookie', {
-        configurable: true,
-        get: () => '',
-        set: record('cookie'),
-    });
-    const resourcesBefore = performance.getEntriesByType('resource').length;
-    const addedNodes = [];
-    const observer = new MutationObserver((records) => {
-        const qunit = document.getElementById('qunit');
-        records.forEach((mutation) => {
-            if (qunit && qunit.contains(mutation.target)) {
-                return;
-            }
-            mutation.addedNodes.forEach((node) => addedNodes.push(node.nodeName));
-        });
-    });
-    observer.observe(document.documentElement, { childList: true, subtree: true });
-
+    const recorder = recordPageEffects();
     try {
         window.VWO = [['activate', {}], ['event', 'purchase', { revenue: 1 }], ['visitor', { plan: 'pro' }]];
         window._vis_opt_queue = [() => {
@@ -392,16 +360,8 @@ test('No requests, cookies or storage items', async (assert) => {
         await window.Wingify.visitorConfig.destroySession();
         await sleep(20);
 
-        assert.deepEqual(calls, [], 'no request, cookie, storage or element creation');
-        assert.deepEqual(addedNodes, [], 'no nodes are added');
-        assert.strictEqual(performance.getEntriesByType('resource').length, resourcesBefore, 'no resource is loaded');
+        assert.deepEqual(recorder.getRecords(), [], 'no request, cookie, storage item, element or resource');
     } finally {
-        observer.disconnect();
-        window.fetch = nativeFetch;
-        XMLHttpRequest.prototype.open = nativeOpen;
-        delete navigator.sendBeacon;
-        Storage.prototype.setItem = nativeSetItem;
-        delete document.createElement;
-        delete document.cookie;
+        recorder.stop();
     }
 });

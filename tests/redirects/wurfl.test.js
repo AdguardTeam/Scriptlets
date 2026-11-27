@@ -1,5 +1,10 @@
 /* eslint-disable no-underscore-dangle, func-names */
-import { clearGlobalProps, evalWrapper, getRedirectsInstance } from '../helpers';
+import {
+    clearGlobalProps,
+    evalWrapper,
+    getRedirectsInstance,
+    recordPageEffects,
+} from '../helpers';
 
 const { test, module } = QUnit;
 const name = 'wurfl';
@@ -172,34 +177,13 @@ test('Keeps WURFL which is already on the page', (assert) => {
 });
 
 test('No requests, cookies or storage items', (assert) => {
-    const calls = [];
-    const record = (label) => () => {
-        calls.push(label);
-    };
-    const nativeFetch = window.fetch;
-    const nativeOpen = XMLHttpRequest.prototype.open;
-    const nativeSetItem = Storage.prototype.setItem;
-    window.fetch = record('fetch');
-    XMLHttpRequest.prototype.open = record('XMLHttpRequest');
-    navigator.sendBeacon = record('sendBeacon');
-    Storage.prototype.setItem = record('setItem');
-    Object.defineProperty(document, 'cookie', {
-        configurable: true,
-        get: () => '',
-        set: record('cookie'),
-    });
-    const resourcesBefore = performance.getEntriesByType('resource').length;
     const hadUaData = 'userAgentData' in navigator;
+    const recorder = recordPageEffects();
     try {
         runRedirect();
-        assert.deepEqual(calls, [], 'no request, cookie or storage item');
-        assert.strictEqual(performance.getEntriesByType('resource').length, resourcesBefore, 'no resource is loaded');
+        assert.deepEqual(recorder.getRecords(), [], 'no request, cookie, storage item, element or resource');
         assert.strictEqual('userAgentData' in navigator, hadUaData, 'navigator.userAgentData is not added');
     } finally {
-        window.fetch = nativeFetch;
-        XMLHttpRequest.prototype.open = nativeOpen;
-        delete navigator.sendBeacon;
-        Storage.prototype.setItem = nativeSetItem;
-        delete document.cookie;
+        recorder.stop();
     }
 });

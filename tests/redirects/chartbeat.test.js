@@ -1,5 +1,10 @@
 /* eslint-disable no-underscore-dangle, func-names */
-import { clearGlobalProps, evalWrapper, getRedirectsInstance } from '../helpers';
+import {
+    clearGlobalProps,
+    evalWrapper,
+    getRedirectsInstance,
+    recordPageEffects,
+} from '../helpers';
 
 const { test, module } = QUnit;
 const name = 'chartbeat';
@@ -221,25 +226,7 @@ test('Keeps pSUPERFLY_mab of the page, e.g. of chartbeat.js', (assert) => {
 });
 
 test('No requests, cookies or storage items', (assert) => {
-    const calls = [];
-    const record = (label) => () => {
-        calls.push(label);
-    };
-    const nativeFetch = window.fetch;
-    const nativeOpen = XMLHttpRequest.prototype.open;
-    const nativeSetItem = Storage.prototype.setItem;
-    const nativeImage = window.Image;
-    window.fetch = record('fetch');
-    XMLHttpRequest.prototype.open = record('XMLHttpRequest');
-    navigator.sendBeacon = record('sendBeacon');
-    Storage.prototype.setItem = record('setItem');
-    window.Image = record('Image');
-    Object.defineProperty(document, 'cookie', {
-        configurable: true,
-        get: () => '',
-        set: record('cookie'),
-    });
-    const resourcesBefore = performance.getEntriesByType('resource').length;
+    const recorder = recordPageEffects();
     try {
         window._sf_async_config = { uid: 1, domain: 'example.org' };
         runRedirect();
@@ -247,15 +234,9 @@ test('No requests, cookies or storage items', (assert) => {
         window.pSUPERFLY.activity();
         window.pSUPERFLY.endTracking();
         window._cbq.push(['_acct', 'anon']);
-        assert.deepEqual(calls, [], 'no request, cookie or storage item');
-        assert.strictEqual(performance.getEntriesByType('resource').length, resourcesBefore, 'no resource is loaded');
+        assert.deepEqual(recorder.getRecords(), [], 'no request, cookie, storage item, element or resource');
     } finally {
-        window.fetch = nativeFetch;
-        XMLHttpRequest.prototype.open = nativeOpen;
-        delete navigator.sendBeacon;
-        Storage.prototype.setItem = nativeSetItem;
-        window.Image = nativeImage;
-        delete document.cookie;
+        recorder.stop();
     }
 });
 
