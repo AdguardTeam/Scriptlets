@@ -107,5 +107,18 @@ describe('JSDoc comments of scriptlets and redirects for the wiki', () => {
                 ' */',
             ].join('\n'))).toThrow('Unexpected tags for test');
         });
+
+        it('reject an empty @added', () => {
+            expect(parse([
+                '/**',
+                ' * @redirect test',
+                ' *',
+                ' * @description',
+                ' * Test.',
+                ' *',
+                ' * @added',
+                ' */',
+            ].join('\n'))).toThrow('Empty @added tag for test');
+        });
     });
 });

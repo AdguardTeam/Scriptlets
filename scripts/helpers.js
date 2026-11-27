@@ -103,7 +103,7 @@ Please add one OR edit the list of NON_SCRIPTLETS_FILES / NON_REDIRECTS_FILES.`)
  * @param {string} source relative path to file
  *
  * @returns {DescribingCommentData} JSDoc comment data.
- * @throws {Error} If `@added` tag is missing, or the comment has other tags than the instance tag,
+ * @throws {Error} If `@added` tag is missing or empty, or the comment has other tags than the instance tag,
  * `@description` and `@added`
  */
 const prepareCommentsData = (commentTags, source) => {
@@ -119,7 +119,7 @@ and no other line which starts with '@', e.g. an exception rule in an example.`)
     }
     const versionAdded = addedTag.string;
     if (!versionAdded) {
-        throw new Error(`No @added tag for ${name}`);
+        throw new Error(`Empty @added tag for ${name}`);
     }
     return {
         type: typeTag.type,
