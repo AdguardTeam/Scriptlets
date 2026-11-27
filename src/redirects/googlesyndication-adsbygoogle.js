@@ -404,8 +404,7 @@ export function GoogleSyndicationAdsByGoogle(source) {
         // https://github.com/AdguardTeam/Scriptlets/issues/184
         push(arg) {
             if (typeof this.length === 'undefined') {
-                this.length = 0;
-                this.length += 1;
+                this.length = 1;
             }
             handlePush(this, arg);
         },
