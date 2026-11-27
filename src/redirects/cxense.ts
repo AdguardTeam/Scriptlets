@@ -1254,14 +1254,8 @@ export function Cxense(source: Source) {
             search();
         };
 
-        api.JSON = {
-            stringify: (value: unknown, replacer?: unknown, space?: unknown) => JSON.stringify(
-                value,
-                replacer as any,
-                space as any,
-            ),
-            parse: (text: string, reviver?: unknown) => JSON.parse(text, reviver as any),
-        };
+        // the native functions, which do not depend on `this`
+        api.JSON = { stringify: JSON.stringify, parse: JSON.parse };
         /**
          * Calls the function for each item of an array or an array-like collection, e.g. a `NodeList`,
          * with the item, its index and the collection, as `cX.Array.forEach()`.
