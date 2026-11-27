@@ -230,7 +230,9 @@ tags, see rule 3 of [Code quality standards](#ii-code-quality-standards).
 These tags drive auto-generated wiki documentation.
 
 Shared logic lives in `src/helpers/`. Helpers are bundled into each scriptlet
-at build time — they MUST NOT have side effects or rely on module-level state.
+at build time — they MUST NOT have module-level side effects or rely on
+module-level state. Calling a helper may have side effects, e.g.
+`mockAdobeVisitor()` sets the globals of the page.
 
 **Rationale**: Scriptlets are inlined into web pages individually; they cannot
 share runtime modules so all dependencies must be statically bundleable.
