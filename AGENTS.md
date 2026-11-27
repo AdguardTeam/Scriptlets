@@ -225,7 +225,8 @@ The library is organized into four public entry points, each exposed via
    functions.
 
 Each scriptlet is a single file in `src/scriptlets/` with a JSDoc header
-containing `@scriptlet` or `@trustedScriptlet` and `@description` tags.
+containing `@scriptlet` or `@trustedScriptlet`, `@description` and `@added`
+tags, see rule 3 of [Code quality standards](#ii-code-quality-standards).
 These tags drive auto-generated wiki documentation.
 
 Shared logic lives in `src/helpers/`. Helpers are bundled into each scriptlet

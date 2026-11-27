@@ -172,9 +172,13 @@ regeneration during the release flow, which has no ticket number) use a
 
 1. Run `/sdd-spec <scriptlet description>` then `/sdd-plan` to create the spec
    and plan.
-2. Create `src/scriptlets/<name>.ts` with a JSDoc `@scriptlet` header.
+2. Create `src/scriptlets/<name>.ts` with a JSDoc header which has the
+   `@scriptlet` (or `@trustedScriptlet`), `@description` and `@added unknown.`
+   tags only, in this order, see rule 3 of the code guidelines in
+   [AGENTS.md](AGENTS.md#ii-code-quality-standards).
 3. Add a QUnit test file at `tests/scriptlets/<name>.test.js`.
-4. Update `scripts/compatibility-table.json` with the new entry.
+4. Update `scripts/compatibility-table.json` with the new entry, except for
+   a trusted scriptlet.
 5. Run `pnpm test:qunit scriptlets --name <name>` to verify.
 6. Run `pnpm wiki` to regenerate the wiki documentation.
 
