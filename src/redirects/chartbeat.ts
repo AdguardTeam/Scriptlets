@@ -102,9 +102,10 @@ export function Chartbeat(source: Source) {
         }
     };
 
-    // `pSUPERFLY` of the real script, e.g. if only `chartbeat_mab.js` is redirected, or of the mock
-    const isInstalled = !isObject(w.pSUPERFLY);
-    if (isInstalled) {
+    // installed only if there is no `pSUPERFLY`, i.e. neither of the real script, e.g. if only `chartbeat_mab.js`
+    // is redirected, nor of the mock
+    const shouldInstall = !isObject(w.pSUPERFLY);
+    if (shouldInstall) {
         w.pSUPERFLY = {
             virtualPage: noopFunc,
             activity: noopFunc,
@@ -153,7 +154,7 @@ export function Chartbeat(source: Source) {
         }, { once: true });
     }
 
-    if (isInstalled || isRemoved) {
+    if (shouldInstall || isRemoved) {
         callHit();
     }
 }
