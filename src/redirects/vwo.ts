@@ -1,8 +1,11 @@
 import {
+    falseFunc,
     hit,
     noopFunc,
     noopNull,
+    noopStr,
     runProtected,
+    trueFunc,
 } from '../helpers';
 import { type Source } from '../scriptlets';
 
@@ -90,17 +93,17 @@ export function Vwo(source: Source) {
             libExecuted: true,
             addScript: noopFunc,
             finish: noopFunc,
-            finished: () => true,
+            finished: trueFunc,
             getSettings: noopFunc,
             getVersion: () => 3,
-            hideEl: () => '',
-            hide_element: () => '',
-            hide_element_style: () => '',
+            hideEl: noopStr,
+            hide_element: noopStr,
+            hide_element_style: noopStr,
             init: noopFunc,
             library_tolerance: noopFunc,
             load: noopFunc,
             settings_tolerance: () => 0,
-            use_existing_jquery: () => false,
+            use_existing_jquery: falseFunc,
         };
     }
     const hidingElement = doc.getElementById('_vis_opt_path_hides');
@@ -253,8 +256,11 @@ export const VwoNames = [
 Vwo.primaryName = VwoNames[0];
 
 Vwo.injections = [
+    falseFunc,
     hit,
     noopFunc,
     noopNull,
+    noopStr,
     runProtected,
+    trueFunc,
 ];

@@ -1,4 +1,12 @@
-import { hit, noopFunc, runProtected } from '../helpers';
+import {
+    falseFunc,
+    hit,
+    noopFunc,
+    noopObject,
+    noopStr,
+    runProtected,
+    trueFunc,
+} from '../helpers';
 import { type Source } from '../scriptlets';
 
 /**
@@ -148,9 +156,7 @@ export function PianoAnalytics(source: Source) {
      */
     const createInstance = (): AnyRecord => {
         let visitorId: unknown = null;
-        const returnTrue = () => true;
         const returnArgument = (value: unknown) => value;
-        const returnEmptyObject = () => ({});
 
         const pa: AnyRecord = {};
         pa.setConfiguration = setConfigurationValue;
@@ -213,10 +219,10 @@ export function PianoAnalytics(source: Source) {
                 }
             },
             getMode: () => privacy.currentMode || 'optin',
-            getModeMetadata: returnEmptyObject,
-            isEventAllowed: returnTrue,
-            isPropAllowed: returnTrue,
-            isKeyAllowed: returnTrue,
+            getModeMetadata: noopObject,
+            isEventAllowed: trueFunc,
+            isPropAllowed: trueFunc,
+            isKeyAllowed: trueFunc,
             filterProps: returnArgument,
             filterEvents: returnArgument,
             filterKeys: noopFunc,
@@ -241,13 +247,13 @@ export function PianoAnalytics(source: Source) {
             setCustomModeMetadata: noopFunc,
             setAllPurposes: noopFunc,
             setByPurpose: noopFunc,
-            getByPurpose: returnEmptyObject,
-            getModeMetadata: returnEmptyObject,
-            getConsentItems: returnEmptyObject,
-            isPAConsentDisabled: () => false,
-            isEventAllowed: returnTrue,
-            isPropAllowed: returnTrue,
-            isKeyAllowed: returnTrue,
+            getByPurpose: noopObject,
+            getModeMetadata: noopObject,
+            getConsentItems: noopObject,
+            isPAConsentDisabled: falseFunc,
+            isEventAllowed: trueFunc,
+            isPropAllowed: trueFunc,
+            isKeyAllowed: trueFunc,
             filterProps: returnArgument,
             filterEvents: returnArgument,
             filterKeys: noopFunc,
@@ -272,8 +278,8 @@ export function PianoAnalytics(source: Source) {
             Media.prototype[name] = noopFunc;
         });
         Media.prototype.get = noopFunc;
-        Media.prototype.getProps = returnEmptyObject;
-        Media.prototype.getSessionID = () => '';
+        Media.prototype.getProps = noopObject;
+        Media.prototype.getSessionID = noopStr;
         pa.avInsights = { Media };
         return pa;
     };
@@ -404,7 +410,11 @@ export const PianoAnalyticsNames = [
 PianoAnalytics.primaryName = PianoAnalyticsNames[0];
 
 PianoAnalytics.injections = [
+    falseFunc,
     hit,
     noopFunc,
+    noopObject,
+    noopStr,
     runProtected,
+    trueFunc,
 ];

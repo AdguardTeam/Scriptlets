@@ -1,4 +1,12 @@
-import { hit, noopFunc, runProtected } from '../helpers';
+import {
+    falseFunc,
+    hit,
+    noopArray,
+    noopFunc,
+    noopObject,
+    noopStr,
+    runProtected,
+} from '../helpers';
 import { type Source } from '../scriptlets';
 
 /**
@@ -80,25 +88,22 @@ export function Jad(source: Source) {
         runProtected(callback, [Array.isArray(keys) ? getValuesByKey(keys, getValue) : getValue()]);
     };
     const getNoAds = () => NO_ADS;
-    const getNoAdUrl = () => '';
     const getDailymotionCustomConfig = (keys: unknown, callback: unknown) => {
         answer(keys, callback, getNoAds);
     };
     const getVastUrl = (keys: unknown, callback: unknown) => {
-        answer(keys, callback, getNoAdUrl);
+        answer(keys, callback, noopStr);
     };
-    const returnEmptyString = () => '';
-    const returnEmptyObject = () => ({});
 
     jad.public = {
         addEventListener: noopFunc,
         addTargeting: noopFunc,
         clearTargeting: noopFunc,
-        createNewPosition: () => false,
+        createNewPosition: falseFunc,
         disableAutoRefreshOnPosition: noopFunc,
         displayPositions: noopFunc,
         getAdsFromWebediads: noopFunc,
-        getConfig: returnEmptyObject,
+        getConfig: noopObject,
         getDailymotionAdsParamsForScript: getDailymotionCustomConfig,
         getDailymotionCustomConfig,
         getDailymotionCustomConfigObject: (keys: unknown, callback: unknown) => {
@@ -110,13 +115,13 @@ export function Jad(source: Source) {
             return Array.isArray(keys) ? getValuesByKey(keys, getNoAds) : {};
         },
         getDefaultVideoAdUrl: (keys: unknown) => {
-            return Array.isArray(keys) ? getValuesByKey(keys, getNoAdUrl) : {};
+            return Array.isArray(keys) ? getValuesByKey(keys, noopStr) : {};
         },
         getGeoloc: (callback: unknown) => runProtected(callback, [null]),
-        getNetwork: returnEmptyString,
-        getPage: returnEmptyString,
-        getSite: returnEmptyString,
-        getTargetingOnPosition: returnEmptyObject,
+        getNetwork: noopStr,
+        getPage: noopStr,
+        getSite: noopStr,
+        getTargetingOnPosition: noopObject,
         getTrailers: (callback: unknown) => runProtected(callback, [[]]),
         getVastUrl,
         getVideoAdUrl: getVastUrl,
@@ -127,7 +132,7 @@ export function Jad(source: Source) {
         setConfig: noopFunc,
         setHashedId: noopFunc,
         setTargetingOnPosition: noopFunc,
-        xplnGetVideoDailymotionPositions: () => [],
+        xplnGetVideoDailymotionPositions: noopArray,
     };
 
     /**
@@ -174,7 +179,11 @@ export const JadNames = [
 Jad.primaryName = JadNames[0];
 
 Jad.injections = [
+    falseFunc,
     hit,
+    noopArray,
     noopFunc,
+    noopObject,
+    noopStr,
     runProtected,
 ];
