@@ -65,7 +65,7 @@ describe('JSDoc comments of scriptlets and redirects for the wiki', () => {
         };
 
         it('reject a line of the description which starts with "@", e.g. an exception rule', () => {
-            expect(parse([
+            const run = parse([
                 '/**',
                 ' * @redirect test',
                 ' *',
@@ -78,7 +78,8 @@ describe('JSDoc comments of scriptlets and redirects for the wiki', () => {
                 ' *',
                 ' * @added unknown.',
                 ' */',
-            ].join('\n'))).toThrow('Unexpected tags for test');
+            ].join('\n'));
+            expect(run).toThrow(`Unexpected tags for test in ${dir}/test.ts: `);
         });
 
         it('accept the rule inside a line', () => {
@@ -98,18 +99,19 @@ describe('JSDoc comments of scriptlets and redirects for the wiki', () => {
         });
 
         it('reject a comment without @added', () => {
-            expect(parse([
+            const run = parse([
                 '/**',
                 ' * @redirect test',
                 ' *',
                 ' * @description',
                 ' * Test.',
                 ' */',
-            ].join('\n'))).toThrow('Unexpected tags for test');
+            ].join('\n'));
+            expect(run).toThrow(`Unexpected tags for test in ${dir}/test.ts: `);
         });
 
         it('reject an empty @added', () => {
-            expect(parse([
+            const run = parse([
                 '/**',
                 ' * @redirect test',
                 ' *',
@@ -118,7 +120,9 @@ describe('JSDoc comments of scriptlets and redirects for the wiki', () => {
                 ' *',
                 ' * @added',
                 ' */',
-            ].join('\n'))).toThrow('Empty @added tag for test');
+            ].join('\n'));
+            // the whole message, with the path of the file
+            expect(run).toThrow(new Error(`Empty @added tag for test in ${dir}/test.ts`));
         });
     });
 });

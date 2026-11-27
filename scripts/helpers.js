@@ -113,13 +113,13 @@ const prepareCommentsData = (commentTags, source) => {
     // e.g. at an exception rule `@@||example.org^`, which would cut the description
     if (commentTags.length !== 3 || descriptionTag?.type !== DESCRIPTION_TYPE || addedTag?.type !== ADDED_TYPE) {
         const types = commentTags.map(({ type }) => `@${type}`).join(', ');
-        throw new Error(`Unexpected tags for ${name}: ${types}.
+        throw new Error(`Unexpected tags for ${name} in ${source}: ${types}.
 The comment should have '@${typeTag.type}', '@description' and '@added' tags only, in this order,
 and no other line which starts with '@', e.g. an exception rule in an example.`);
     }
     const versionAdded = addedTag.string;
     if (!versionAdded) {
-        throw new Error(`Empty @added tag for ${name}`);
+        throw new Error(`Empty @added tag for ${name} in ${source}`);
     }
     return {
         type: typeTag.type,
