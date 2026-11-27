@@ -59,9 +59,9 @@ import { type Source } from '../scriptlets';
  * link to the same site and have a title are shown; items placed by hand, i.e. with a `slot`,
  * as sponsored ones, are skipped, and nothing is changed if no item is left. The same site is the host
  * of the page, without `www.`, and its subdomains. Images are requested only from the same site,
- * or from a host from which the page already shows images, with `fetch()` as well, without cookies
- * and a referrer, and without following redirects, so an image of another origin is shown only if its host
- * allows cross-origin requests, and the link has only its title otherwise. Callbacks of the page
+ * or from a host of an image of the page, i.e. of its `img` elements, loaded or not, with `fetch()` as well,
+ * without cookies and a referrer, and without following redirects, so an image of another origin is shown
+ * only if its host allows cross-origin requests, and the link has only its title otherwise. Callbacks of the page
  * are not called. If the request is blocked, e.g. by `||cxense.com^$third-party`, nothing is shown,
  * so it should be allowed where widgets are needed, see the examples.
  *

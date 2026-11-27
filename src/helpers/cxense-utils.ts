@@ -143,7 +143,7 @@ export function getCxenseWidgetData(data: unknown): { items: Record<string, unkn
  * with another subdomain of the same domain, or with its parent domain, are not of the same site.
  *
  * The image of an item is its `og-image` or `dominantimage`, if it is of the same site, or of a host
- * from which the page already shows images, and never of Cxense, e.g. `dominantthumbnail`.
+ * of an image of the page, i.e. one of `imageHosts`, and never of Cxense, e.g. `dominantthumbnail`.
  *
  * @param data Parsed response.
  * @param pageUrl URL of the page.
