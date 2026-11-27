@@ -854,7 +854,10 @@ export function Cxense(source: Source) {
 
         /**
          * Checks whether the element is still the empty element in which the widget was found:
-         * it is named after the widget, and the page has not changed its content since.
+         * it is named after the widget, the page has not changed its content since, and the page
+         * has not requested a widget for the element itself meanwhile, e.g. another one, also if
+         * that one is not shown, e.g. as its response has no item to be shown, or is still pending,
+         * as the element was not in the page when the page requested it.
          *
          * @param target Element of the widget.
          * @param record Widget.
@@ -862,7 +865,12 @@ export function Cxense(source: Source) {
          */
         const isFoundElement = (target: Element, record: WidgetRecord): boolean => {
             const match = WIDGET_CONTAINER_ID_REGEXP.exec(target.id);
-            return !!match && match[1] === record.widgetId && hasSeenContent(target, record);
+            const records = widgetsOfElements.get(target) || [];
+            return !!match
+                && match[1] === record.widgetId
+                && hasSeenContent(target, record)
+                && !records.some((other) => other.isRequested)
+                && !pendingWidgets.some((pending) => pending.targetId === target.id);
         };
 
         /**
@@ -1283,6 +1291,9 @@ export function Cxense(source: Source) {
             });
             const stopLater = () => {
                 w.setTimeout(() => {
+                    // a last search, so that a widget which the page has requested for an element added since
+                    // the last one is shown, and a widget found in the element is not shown instead of it
+                    search();
                     isWatchingWidgets = false;
                     pendingWidgets = [];
                     observer.disconnect();

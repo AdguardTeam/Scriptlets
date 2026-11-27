@@ -45,7 +45,15 @@ const beforeEach = () => {
 };
 
 const afterEach = () => {
-    stopWatchingWidgets();
+    // the resources run a last search when they stop, after the test has restored the real `fetch()`,
+    // so that a widget pending when a test fails, e.g. as its element is in the page, is not requested
+    const realFetch = window.fetch;
+    window.fetch = () => Promise.reject(new Error('No request after the test'));
+    try {
+        stopWatchingWidgets();
+    } finally {
+        window.fetch = realFetch;
+    }
     window.setTimeout = nativeSetTimeout;
     Object.keys(window)
         .filter((key) => key.indexOf('cXJsonpCB') === 0)
@@ -1410,6 +1418,174 @@ test('Skips sponsored and other items, and changes nothing if no item is left', 
     } finally {
         fetchMock.restore();
     }
+});
+
+test('Does not show a found widget in an element for which the page requests another one', async (assert) => {
+    const element = addElement(`cx_${WIDGET_1}`);
+    const fetchMock = mockFetch((url) => (getWidgetIdOfUrl(url) === WIDGET_1
+        // the widget of the name of the element is received after the one which the page requests
+        ? jsonResponse(widgetData([widgetItem(1)]), 400)
+        // which has no item to be shown
+        : jsonResponse(widgetData([]))));
+    try {
+        runRedirect();
+        // until the widget of the name is requested, before its response is received
+        for (let i = 0; i < 30 && fetchMock.calls.length === 0; i += 1) {
+            // eslint-disable-next-line no-await-in-loop
+            await sleep(10);
+        }
+        window.cX.CCE.run({ widgetId: WIDGET_2, targetElementId: `cx_${WIDGET_1}` });
+        await sleep(600);
+        assert.deepEqual(
+            fetchMock.calls.map((call) => getWidgetIdOfUrl(call.url)),
+            [WIDGET_1, WIDGET_2],
+            'both widgets are requested',
+        );
+        assert.strictEqual(element.childNodes.length, 0, 'the widget of the name is not shown');
+    } finally {
+        fetchMock.restore();
+    }
+});
+
+/**
+ * Holds the timeouts of the given delays, e.g. the search for widgets after a change of the page,
+ * so that a test runs them in the order which it checks. Other timeouts run as usual.
+ *
+ * @param {number[]} delays delays of the timeouts to hold
+ * @returns {{ run: (delay: number) => void, restore: () => void }} functions which run the held timeouts
+ * of a delay, and restore `setTimeout()`, which schedules the ones which have not run, e.g. so that the end
+ * of the watch is held by `beforeEach()` until the test ends, as for other tests
+ */
+const holdTimeouts = (delays) => {
+    const previousSetTimeout = window.setTimeout;
+    let held = [];
+    window.setTimeout = function setTimeout(callback, delay, ...args) {
+        if (delays.includes(delay)) {
+            held.push({ callback, delay, args });
+            return 0;
+        }
+        return previousSetTimeout.call(window, callback, delay, ...args);
+    };
+    return {
+        run: (delay) => {
+            const due = held.filter((timeout) => timeout.delay === delay);
+            held = held.filter((timeout) => timeout.delay !== delay);
+            due.forEach((timeout) => timeout.callback(...timeout.args));
+        },
+        restore: () => {
+            if (window.setTimeout === previousSetTimeout) {
+                return;
+            }
+            window.setTimeout = previousSetTimeout;
+            const rest = held;
+            held = [];
+            rest.forEach(({ callback, delay, args }) => previousSetTimeout.call(window, callback, delay, ...args));
+        },
+    };
+};
+
+// delay of the search for widgets after a change of the page
+const WIDGET_SEARCH_DELAY_MS = 50;
+
+/**
+ * Runs the widget of an element named after it, whose response is resolved by the test, while the page
+ * requests a widget for the element when it is out of the page, as the page moves it.
+ *
+ * @param {string} requestedId id of the widget which the page requests for the element
+ * @param {Function} order runs the held timeouts and resolves the response of the found widget, in its order,
+ * and gets the element as well
+ * @returns {Promise<{ element: Element, requested: string[] }>} element, and ids of the requested widgets
+ */
+const runWithElementOut = async (requestedId, order) => {
+    const element = addElement(`cx_${WIDGET_1}`);
+    const parent = element.parentNode;
+    let resolveFound;
+    const fetchMock = mockFetch((url) => (getWidgetIdOfUrl(url) === WIDGET_1
+        ? new Promise((resolve) => {
+            const data = widgetData([widgetItem(1)]);
+            resolveFound = () => resolve({ ok: true, status: 200, json: () => Promise.resolve(data) });
+        })
+        : jsonResponse(widgetData([]))));
+    const timeouts = holdTimeouts([WIDGET_SEARCH_DELAY_MS, WIDGET_WATCH_AFTER_LOAD_MS]);
+    try {
+        // the widget of the name is requested at once
+        runRedirect();
+        element.remove();
+        window.cX.CCE.run({ widgetId: requestedId, targetElementId: `cx_${WIDGET_1}` });
+        parent.appendChild(element);
+        // the response is processed in microtasks, so no held timeout runs meanwhile
+        const flush = async () => {
+            for (let i = 0; i < 20; i += 1) {
+                // eslint-disable-next-line no-await-in-loop
+                await Promise.resolve();
+            }
+        };
+        await order({
+            element,
+            resolveFound,
+            run: timeouts.run,
+            flush,
+        });
+        timeouts.restore();
+        await sleep(300);
+        return { element, requested: fetchMock.calls.map((call) => getWidgetIdOfUrl(call.url)) };
+    } finally {
+        timeouts.restore();
+        // while the requests are still mocked, also if the test fails, e.g. with a widget pending
+        stopWatchingWidgets();
+        fetchMock.restore();
+    }
+};
+
+test('A found widget is not shown if the page requests another one while its element is out', async (assert) => {
+    let isShownEarly;
+    const { element, requested } = await runWithElementOut(WIDGET_2, async ({
+        element: target,
+        resolveFound,
+        run,
+        flush,
+    }) => {
+        // the response of the found widget is received before the search which finds the requested one
+        resolveFound();
+        await flush();
+        isShownEarly = target.childNodes.length > 0;
+        run(WIDGET_SEARCH_DELAY_MS);
+    });
+    assert.false(isShownEarly, 'not shown while the requested widget is pending');
+    assert.deepEqual(requested, [WIDGET_1, WIDGET_2], 'both widgets are requested');
+    assert.strictEqual(element.childNodes.length, 0, 'the widget of the name is not shown');
+});
+
+test('A found widget is shown if the page requests the same one while its element is out', async (assert) => {
+    const { element, requested } = await runWithElementOut(WIDGET_1, async ({ resolveFound, run, flush }) => {
+        resolveFound();
+        await flush();
+        run(WIDGET_SEARCH_DELAY_MS);
+    });
+    assert.deepEqual(requested, [WIDGET_1], 'the widget is requested once');
+    assert.strictEqual((getWidgetLinks(element) || []).length, 1, 'the widget is shown, as the page requests it');
+});
+
+test('Pending widgets are processed by a last search when the watch ends', async (assert) => {
+    // the same widget, received before the watch ends, which comes before the next search
+    const same = await runWithElementOut(WIDGET_1, async ({ resolveFound, run, flush }) => {
+        resolveFound();
+        await flush();
+        run(WIDGET_WATCH_AFTER_LOAD_MS);
+    });
+    assert.deepEqual(same.requested, [WIDGET_1], 'the widget is requested once');
+    assert.strictEqual((getWidgetLinks(same.element) || []).length, 1, 'the widget which the page requests is shown');
+    same.element.remove();
+    clearGlobalProps('cX');
+
+    // another widget, and the found one received after the watch ends
+    const other = await runWithElementOut(WIDGET_2, async ({ resolveFound, run, flush }) => {
+        run(WIDGET_WATCH_AFTER_LOAD_MS);
+        resolveFound();
+        await flush();
+    });
+    assert.deepEqual(other.requested, [WIDGET_1, WIDGET_2], 'both widgets are requested');
+    assert.strictEqual(other.element.childNodes.length, 0, 'the widget of the name is not shown');
 });
 
 test('Requests a widget once, also if the page renders its element again', async (assert) => {

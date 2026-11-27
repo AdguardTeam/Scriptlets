@@ -24,7 +24,15 @@ const beforeEach = () => {
 };
 
 const afterEach = () => {
-    stopWatching.forEach((stop) => stop());
+    // the resources run a last search when they stop, after the test has restored the real `fetch()`,
+    // so that a widget pending when a test fails, e.g. as its element is in the page, is not requested
+    const realFetch = window.fetch;
+    window.fetch = () => Promise.reject(new Error('No request after the test'));
+    try {
+        stopWatching.forEach((stop) => stop());
+    } finally {
+        window.fetch = realFetch;
+    }
     stopWatching = [];
     window.setTimeout = nativeSetTimeout;
     clearGlobalProps('hit', '__debug', 'cX');
