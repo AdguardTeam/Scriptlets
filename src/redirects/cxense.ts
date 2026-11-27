@@ -20,8 +20,11 @@ import { type Source } from '../scriptlets';
  * It answers the `window.cX` API for a page which cannot use Cxense, so that page code which uses it
  * without a check, e.g. `cX.getUserSegmentIds()`, does not throw, and code which waits for the script
  * to be loaded proceeds. Commands queued in `cX.callQueue` and `cX.CCE.callQueue` are processed,
- * and the ones pushed later are processed at once, except `invoke` callbacks, which are not run,
- * as no Cxense code is loaded. Segments are empty: the callbacks of `cX.getUserSegmentIds()`
+ * and the ones pushed later are processed at once, except `invoke`, whose function is not run, as by
+ * `cX.invoke()` and `cX.CCE.invoke()`: it is code which the page queues to run with the library, e.g. its
+ * tracking calls, or a command of `cX.CCE.callQueue` which the real `cx.cce.js` passes to `cx.js`. A widget
+ * which such code requests is shown only if its element is found as an empty element named after it, see below.
+ * Segments are empty: the callbacks of `cX.getUserSegmentIds()`
  * and `cX.getSegments()` are called with an empty array. Utilities which only compute their results,
  * e.g. `cX.parseUrlArgs()` or `cX.createDelegate()`, return them as the library. Other methods do nothing.
  *
@@ -62,8 +65,10 @@ import { type Source } from '../scriptlets';
  * are not called. If the request is blocked, e.g. by `||cxense.com^$third-party`, nothing is shown,
  * so it should be allowed where widgets are needed, see the examples.
  *
- * Both `cx.js` and `cx.cce.js` should be redirected: the real `cx.cce.js` runs the commands
- * of `cX.CCE.callQueue` with `invoke`, so the widgets requested by them are not shown with it.
+ * Both `cx.js` and `cx.cce.js` should be redirected: the real `cx.cce.js` passes the commands
+ * of `cX.CCE.callQueue` to `cx.js` with `invoke`, which are not run, so with it a widget requested
+ * by them is shown only if its element is found as an empty element named after it, see above,
+ * e.g. not if the element contains a `style` element of the page.
  *
  * The search and widget requests, and the ones of the images of the widgets, are the only ones:
  * no other data is sent, no script is loaded, and no cookies or storage items are set.
@@ -169,7 +174,8 @@ export function Cxense(source: Source) {
      * Commands pushed before that, or while the queued ones are run, e.g. by a callback of one of them,
      * are run after them, in the order in which they were pushed, as the library takes the commands
      * from the queue one by one. Only own methods of the given table are called, and `invoke` commands
-     * are ignored, as no Cxense code is loaded.
+     * are ignored, as their functions are code which the page or `cx.cce.js` queues for the library,
+     * see the description of the resource.
      *
      * @param queue Existing queue, which is kept if it is an array.
      * @param methods Methods to call for the commands, e.g. `['setSiteId', '123']`.
