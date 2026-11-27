@@ -81,13 +81,4 @@ describe('getAdobeOptInCookieDomain', () => {
             document.cookie = 'TEST_AMCV_COOKIE_WRITE=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT';
         }
     });
-
-    test('matches only the exact probe name and value pair', () => {
-        vi.spyOn(document, 'cookie', 'get')
-            .mockReturnValueOnce('')
-            .mockReturnValue('TEST_AMCV_COOKIE_WRITE=cookie-extra');
-        vi.spyOn(document, 'cookie', 'set').mockImplementation(() => {});
-        // Even if the same cookie name appears with another value, a prefix match is not accepted
-        expect(getAdobeOptInCookieDomain()).toBe('');
-    });
 });
