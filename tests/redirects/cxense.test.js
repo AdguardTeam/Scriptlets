@@ -413,7 +413,20 @@ test('Segment callbacks are called with no segments', async (assert) => {
         callback: (ids) => calls.push(['user', ids]),
     });
     assert.deepEqual(result, [], 'getUserSegmentIds() returns no segments');
+    assert.deepEqual(cX.getUserSegmentIds({ persistedQueryId: 'abcdef' }), [], 'also without a callback');
     assert.deepEqual(calls, [['user', ['default']]], 'getUserSegmentIds() calls back at once with the default');
+    // as the library, the default value is read once, before the callback is checked
+    let reads = 0;
+    const lazy = {
+        persistedQueryId: 'abcdef',
+        get defaultValue() {
+            reads += 1;
+            this.callback = (ids) => calls.push(['lazy', ids]);
+            return ['lazy default'];
+        },
+    };
+    cX.getUserSegmentIds(lazy);
+    assert.deepEqual([reads, calls[1]], [1, ['lazy', ['lazy default']]], 'callback which the default value sets');
 
     calls.length = 0;
     cX.getSegments('abcdef', (segments) => calls.push(['id', segments]));
@@ -421,6 +434,43 @@ test('Segment callbacks are called with no segments', async (assert) => {
     assert.deepEqual(calls, [], 'getSegments() calls back asynchronously, as after its request');
     await sleep(10);
     assert.deepEqual(calls, [['id', []], ['object', []]], 'getSegments() calls back with no segments');
+});
+
+test('Callbacks of the page are called with the receivers of the library', async (assert) => {
+    runRedirect();
+    const { cX } = window;
+    // a callback which is not called keeps the value, so that it is not taken for one called with `undefined`
+    const uncalled = 'uncalled';
+    const receivers = {
+        getUserSegmentIds: uncalled,
+        getSegments: uncalled,
+        jsonpRequest: uncalled,
+        'global function': uncalled,
+    };
+    // functions of strict code, which see the receiver as it is
+    const record = (label) => function callback() {
+        receivers[label] = this;
+    };
+    const userCallback = record('getUserSegmentIds');
+    // not by its own `apply()`, which the library does not use either
+    userCallback.apply = null;
+    const options = { persistedQueryId: 'abcdef', callback: userCallback };
+    cX.getUserSegmentIds(options);
+    cX.getSegments('abcdef', record('getSegments'));
+    const fetchMock = mockFetch(() => jsonResponse({ totalCount: 0, matches: [] }));
+    try {
+        cX.jsonpRequest(SEARCH_URL, record('jsonpRequest'));
+        window._cxReceiverCallback = record('global function');
+        cX.jsonpRequest('https://api.cxense.com/document/search?callback=_cxReceiverCallback&json=%7B%7D');
+        await sleep(20);
+    } finally {
+        fetchMock.restore();
+        clearGlobalProps('_cxReceiverCallback');
+    }
+    assert.strictEqual(receivers.getUserSegmentIds, options, 'getUserSegmentIds(): a method of the options');
+    assert.strictEqual(receivers.getSegments, undefined, 'getSegments(): called directly');
+    assert.strictEqual(receivers.jsonpRequest, window, 'jsonpRequest(): with window, by apply()');
+    assert.strictEqual(receivers['global function'], undefined, 'global function of the URL: called directly');
 });
 
 test('jsonpRequest() sends only search requests, as JSON requests without cookies', async (assert) => {

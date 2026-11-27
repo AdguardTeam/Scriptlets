@@ -508,7 +508,13 @@ export function Cxense(source: Source) {
          */
         api.getUserSegmentIds = (options: unknown): unknown[] => {
             if (isObject(options)) {
-                runProtected(options.callback, [Array.isArray(options.defaultValue) ? options.defaultValue : []]);
+                // read once, before the callback is checked, as the library
+                const { defaultValue } = options;
+                const segments = Array.isArray(defaultValue) ? defaultValue : [];
+                // as a method of the options, called directly, as the library, i.e. `options.callback(segments)`
+                if (typeof options.callback === 'function') {
+                    runProtected(() => (options.callback as (value: unknown[]) => void)(segments), []);
+                }
             }
             return [];
         };
@@ -523,7 +529,8 @@ export function Cxense(source: Source) {
         api.getSegments = (query: unknown, callback?: unknown) => {
             const onSegments = isObject(query) ? query.callback : callback;
             if (typeof onSegments === 'function') {
-                w.setTimeout(() => runProtected(onSegments, [[]]), 0);
+                // called directly, as by the library
+                w.setTimeout(() => runProtected(() => onSegments([]), []), 0);
             }
         };
 
@@ -554,7 +561,8 @@ export function Cxense(source: Source) {
                     w.clearTimeout(timeoutId);
                 }
                 w[name] = noopFunc;
-                runProtected(callback, args);
+                // with `window` as `this`, as the library, i.e. `callback.apply(window, arguments)`
+                runProtected(callback, args, w);
             };
             w[name] = onResponse;
             // as the library, there is no timeout for a falsy value, e.g. `0`, with which the callback
@@ -574,8 +582,10 @@ export function Cxense(source: Source) {
                         // as the JSONP response, which wraps the JSON one with the HTTP status of the request,
                         // e.g. `{ httpStatus: 400, response: { error: '...' } }`
                         const data = { httpStatus: response.status, response: JSON.parse(text) };
-                        // the global function may be replaced meanwhile, e.g. with a no-op after a timeout
-                        runProtected(w[callbackName], [data]);
+                        // the global function, which may be replaced meanwhile, e.g. with a no-op after a timeout,
+                        // is called directly, as by the script of the JSONP response
+                        const respond = w[callbackName];
+                        runProtected(() => respond(data), []);
                     }))
                     .catch(() => {
                         // as a failed request: the callback is called only after its timeout
