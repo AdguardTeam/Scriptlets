@@ -1,7 +1,7 @@
 /* eslint-disable no-underscore-dangle */
 // `_il`, `_in` and `_c` are properties of AppMeasurement instances, which other code reads.
 import { appMeasurementUnescape, getAppMeasurementQueryParam } from './app-measurement-utils';
-import { noopFunc } from './noop-utils';
+import { falseFunc, noopFunc, trueFunc } from './noop-utils';
 import { runProtected } from './run-protected';
 
 type PlainRecord = Record<string, unknown>;
@@ -166,19 +166,19 @@ export function mockAdobeAnalytics(): boolean {
         s.cookieRead = cookieRead;
         s.c_r = cookieRead;
         // no cookie is written, as when cookies are not available
-        s.cookieWrite = () => false;
+        s.cookieWrite = falseFunc;
         s.c_w = s.cookieWrite;
         // no hit is tracked, so these callbacks are never called
         s.registerPreTrackCallback = noopFunc;
         s.registerPostTrackCallback = noopFunc;
-        s.isReadyToTrack = () => true;
+        s.isReadyToTrack = trueFunc;
         s.callbackWhenReadyToTrack = (receiver: unknown, callback: unknown, args: unknown) => {
             if (typeof callback !== 'function') {
                 return;
             }
             window.setTimeout(() => runProtected(callback, Array.isArray(args) ? args : [], receiver), 0);
         };
-        s.t = () => undefined;
+        s.t = noopFunc;
         s.track = s.t;
         s.trackLight = (profileId: unknown, storeForSeconds: unknown, incrementBy: unknown) => {
             s.lightProfileID = profileId;

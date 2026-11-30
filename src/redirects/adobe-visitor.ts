@@ -1,10 +1,14 @@
 import {
     createAdobeVisitorInstance,
+    falseFunc,
     getAdobeOptInCookieDomain,
     hit,
     mockAdobeVisitor,
     noopFunc,
+    noopNull,
+    noopStr,
     runProtected,
+    trueFunc,
 } from '../helpers';
 import { type Source } from '../scriptlets';
 
@@ -91,4 +95,8 @@ AdobeVisitor.injections = [
     createAdobeVisitorInstance,
     getAdobeOptInCookieDomain,
     mockAdobeVisitor,
+    falseFunc,
+    noopNull,
+    noopStr,
+    trueFunc,
 ];

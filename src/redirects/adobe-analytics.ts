@@ -1,10 +1,12 @@
 import {
     appMeasurementUnescape,
+    falseFunc,
     getAppMeasurementQueryParam,
     hit,
     mockAdobeAnalytics,
     noopFunc,
     runProtected,
+    trueFunc,
 } from '../helpers';
 import { type Source } from '../scriptlets';
 
@@ -63,4 +65,6 @@ AdobeAnalytics.injections = [
     appMeasurementUnescape,
     getAppMeasurementQueryParam,
     mockAdobeAnalytics,
+    falseFunc,
+    trueFunc,
 ];

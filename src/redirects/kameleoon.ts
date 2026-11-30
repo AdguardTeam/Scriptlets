@@ -4,6 +4,7 @@ import {
     noopArray,
     noopFunc,
     noopNull,
+    noopObject,
     queryKameleoonSelector,
     runProtected,
 } from '../helpers';
@@ -704,7 +705,7 @@ export function KameleoonEngine(source: Source) {
             customData: {},
             experimentLegalConsent: false,
             firstVisitStartDate: loadTime,
-            getCustomDataVisitor: () => ({}),
+            getCustomDataVisitor: noopObject,
             numberOfVisits: 1,
             personalizationLegalConsent: false,
             personalizationsActive: false,
@@ -866,4 +867,5 @@ KameleoonEngine.injections = [
     noopNull,
     queryKameleoonSelector,
     runProtected,
+    noopObject,
 ];

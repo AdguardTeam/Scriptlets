@@ -1,7 +1,11 @@
 /* eslint-disable func-names */
 import {
+    falseFunc,
     hit,
+    noopArray,
     noopFunc,
+    noopNull,
+    noopObject,
     randomUuid,
     runProtected,
 } from '../helpers';
@@ -661,18 +665,18 @@ export function Optimizely(source: Source) {
     const identity = identityFromScript();
 
     const state = {
-        getActivationId: () => null,
-        getActiveExperimentIds: () => [],
-        getCampaignStateLists: () => ({}),
-        getCampaignStates: () => ({}),
-        getDecisionObject: () => null,
-        getDecisionString: () => null,
-        getExperimentStates: () => ({}),
-        getPageStates: () => ({}),
-        getRedirectInfo: () => null,
-        getTrafficExclusionStats: () => ({}),
-        getVariationMap: () => ({}),
-        isGlobalHoldback: () => false,
+        getActivationId: noopNull,
+        getActiveExperimentIds: noopArray,
+        getCampaignStateLists: noopObject,
+        getCampaignStates: noopObject,
+        getDecisionObject: noopNull,
+        getDecisionString: noopNull,
+        getExperimentStates: noopObject,
+        getPageStates: noopObject,
+        getRedirectInfo: noopNull,
+        getTrafficExclusionStats: noopObject,
+        getVariationMap: noopObject,
+        isGlobalHoldback: falseFunc,
     };
 
     const data = {
@@ -1338,4 +1342,8 @@ Optimizely.injections = [
     noopFunc,
     runProtected,
     randomUuid,
+    falseFunc,
+    noopArray,
+    noopNull,
+    noopObject,
 ];

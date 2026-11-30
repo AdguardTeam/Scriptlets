@@ -1,6 +1,7 @@
 import {
     appMeasurementUnescape,
     createAdobeVisitorInstance,
+    falseFunc,
     getAdobeOptInCookieDomain,
     getAppMeasurementQueryParam,
     hit,
@@ -9,7 +10,10 @@ import {
     mockAdobeTarget,
     mockAdobeVisitor,
     noopFunc,
+    noopNull,
+    noopStr,
     runProtected,
+    trueFunc,
 } from '../helpers';
 import { type Source } from '../scriptlets';
 
@@ -134,4 +138,8 @@ AdobeTags.injections = [
     mockAdobeAnalytics,
     mockAdobeTarget,
     mockAdobeSatellite,
+    falseFunc,
+    noopNull,
+    noopStr,
+    trueFunc,
 ];

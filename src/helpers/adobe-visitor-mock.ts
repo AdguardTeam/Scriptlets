@@ -1,6 +1,12 @@
 /* eslint-disable no-underscore-dangle */
 // `_c` is a property of instances in `s_c_il`, which AppMeasurement and `Visitor.getInstance()` read.
-import { noopFunc } from './noop-utils';
+import {
+    falseFunc,
+    noopFunc,
+    noopNull,
+    noopStr,
+    trueFunc,
+} from './noop-utils';
 import { runProtected } from './run-protected';
 
 type PlainRecord = Record<string, unknown>;
@@ -251,7 +257,7 @@ export function createAdobeVisitorInstance(orgId: string, config?: unknown, prot
         return optOut;
     };
     // no supplemental data id is generated
-    visitor.getSupplementalDataID = () => '';
+    visitor.getSupplementalDataID = noopStr;
     visitor.getVisitorValues = (callback: unknown, fields?: unknown) => {
         const values: PlainRecord = {};
         (Array.isArray(fields) ? fields : FIELDS).forEach((field) => {
@@ -265,8 +271,8 @@ export function createAdobeVisitorInstance(orgId: string, config?: unknown, prot
         callLater(callback, [isOptedOut]);
         return isOptedOut;
     };
-    visitor.isAllowed = () => true;
-    visitor.isClientSideMarketingCloudVisitorID = () => null;
+    visitor.isAllowed = trueFunc;
+    visitor.isClientSideMarketingCloudVisitorID = noopNull;
     visitor.getCustomerIDs = () => {
         const copy: PlainRecord = {};
         Object.keys(customerIds).forEach((key) => {
@@ -297,8 +303,8 @@ export function createAdobeVisitorInstance(orgId: string, config?: unknown, prot
     // no ids are appended
     visitor.appendVisitorIDsTo = (url: unknown) => url;
     visitor.appendSupplementalDataIDTo = (url: unknown) => url;
-    visitor.cookieRead = () => '';
-    visitor.cookieWrite = () => false;
+    visitor.cookieRead = noopStr;
+    visitor.cookieWrite = falseFunc;
     [
         'init',
         'resetState',

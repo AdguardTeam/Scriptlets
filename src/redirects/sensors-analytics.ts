@@ -1,4 +1,12 @@
-import { hit, noopFunc, runProtected } from '../helpers';
+import {
+    falseFunc,
+    hit,
+    noopFunc,
+    noopNull,
+    noopObject,
+    noopStr,
+    runProtected,
+} from '../helpers';
 import { type Source } from '../scriptlets';
 
 /**
@@ -152,9 +160,9 @@ export function SensorsAnalytics(source: Source) {
     };
 
     // as the SDK without the bridge of an app: the status is not known, and the function is not called
-    sd.getAppStatus = () => null;
+    sd.getAppStatus = noopNull;
     sd.getCurrentDomain = () => w.location.hostname;
-    sd.isNewUser = () => false;
+    sd.isNewUser = falseFunc;
     sd.getPresetProperties = () => ({ identities: {} });
 
     /**
@@ -229,7 +237,7 @@ export function SensorsAnalytics(source: Source) {
     const commonWays: AnyRecord = {
         autoTrackIsUsed: false,
         isReady: (callback: unknown) => runProtected(callback, []),
-        getUtm: () => ({}),
+        getUtm: noopObject,
         getStayTime: () => (Date.now() - loadTime) / 1000,
         setProfileLocal: noopFunc,
         setInitReferrer: noopFunc,
@@ -268,7 +276,7 @@ export function SensorsAnalytics(source: Source) {
         autoTrack: (para: unknown, callback: unknown) => callLater(callback),
         autoTrackSinglePage: (para: unknown, callback: unknown) => callLater(callback),
         autoTrackWithoutProfile: (para: unknown, callback: unknown) => callLater(callback),
-        getAnonymousID: () => '',
+        getAnonymousID: noopStr,
         setPlugin: noopFunc,
         useModulePlugin: noopFunc,
         useAppPlugin: noopFunc,
@@ -295,17 +303,17 @@ export function SensorsAnalytics(source: Source) {
     };
 
     sd.store = {
-        getProps: () => ({}),
-        getSessionProps: () => ({}),
-        getOriginDistinctId: () => '',
+        getProps: noopObject,
+        getSessionProps: noopObject,
+        getOriginDistinctId: noopStr,
         getOriginUnionId: () => ({ anonymous_id: '' }),
-        getIdentities: () => ({}),
-        getAnonymousId: () => '',
-        getDistinctId: () => '',
+        getIdentities: noopObject,
+        getAnonymousId: noopStr,
+        getDistinctId: noopStr,
         getUnionId: () => ({ anonymous_id: '' }),
-        getFirstId: () => '',
+        getFirstId: noopStr,
         getCookieName: () => 'sensorsdata2015jssdkcross',
-        readObjectVal: () => null,
+        readObjectVal: noopNull,
         initSessionState: noopFunc,
         setOnce: noopFunc,
         set: noopFunc,
@@ -394,4 +402,8 @@ SensorsAnalytics.injections = [
     hit,
     noopFunc,
     runProtected,
+    falseFunc,
+    noopNull,
+    noopObject,
+    noopStr,
 ];

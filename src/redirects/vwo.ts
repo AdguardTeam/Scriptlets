@@ -3,6 +3,7 @@ import {
     hit,
     noopFunc,
     noopNull,
+    noopResolveVoid,
     noopStr,
     runProtected,
     trueFunc,
@@ -193,7 +194,7 @@ export function Vwo(source: Source) {
             : {};
         if (typeof config.destroySession !== 'function') {
             // there is no session to clear; the library returns a promise, which pages may await
-            config.destroySession = () => Promise.resolve();
+            config.destroySession = noopResolveVoid;
         }
         if (typeof config.getInfo !== 'function') {
             // as the library without location data
@@ -263,4 +264,5 @@ Vwo.injections = [
     noopStr,
     runProtected,
     trueFunc,
+    noopResolveVoid,
 ];
