@@ -1,4 +1,5 @@
 import {
+    falseFunc,
     getCxenseSearchRequest,
     getCxenseWidgetAction,
     getCxenseWidgetData,
@@ -6,7 +7,11 @@ import {
     getThrownValueMessage,
     hit,
     logMessage,
+    noopArray,
     noopFunc,
+    noopNull,
+    noopObject,
+    noopStr,
     runProtected,
     type CxenseWidgetItem,
 } from '../helpers';
@@ -288,11 +293,11 @@ export function Cxense(source: Source) {
         };
         api.getAccountId = () => accountId;
         // as the library for a visitor without an id, e.g. without consent
-        api.getUserId = () => null;
-        api.getCxenseUserId = () => null;
-        api.getSessionId = () => '';
-        api.getRandomString = () => '';
-        api.getRandomId = () => '';
+        api.getUserId = noopNull;
+        api.getCxenseUserId = noopNull;
+        api.getSessionId = noopStr;
+        api.getRandomString = noopStr;
+        api.getRandomId = noopStr;
         api.getPageContext = () => ({ pageViewRandom: '', userId: '', location: w.location.href });
         api.getLocalStats = () => ({ prevSessionStartTime: new Date(), currSessionStartTime: new Date() });
 
@@ -349,9 +354,9 @@ export function Cxense(source: Source) {
 
         // Other utilities of the library which no page has been seen to use directly return empty results,
         // so that code of the page which uses a result, e.g. `cX.combineArgs().id`, does not throw.
-        api.combineArgs = () => ({});
-        api.combineKeywordsIntoArray = () => [];
-        api.getAllText = () => '';
+        api.combineArgs = noopObject;
+        api.combineKeywordsIntoArray = noopArray;
+        api.getAllText = noopStr;
         api.getDocumentSize = () => ({ width: 0, height: 0 });
         api.getElementPosition = () => ({ left: 0, top: 0 });
         // simple utilities, whose results a page may need, as the library
@@ -392,9 +397,9 @@ export function Cxense(source: Source) {
         };
         // only the consents which the page has set
         api.hasConsent = (purpose: unknown) => consents[String(purpose)] === true;
-        api.isPageViewReported = () => false;
-        api.isRecsDestination = () => false;
-        api.isCompatModeActive = () => false;
+        api.isPageViewReported = falseFunc;
+        api.isRecsDestination = falseFunc;
+        api.isCompatModeActive = falseFunc;
 
         /**
          * Returns a cookie of the page, as `cX.getCookie()`; no cookies are written.
@@ -1326,15 +1331,15 @@ export function Cxense(source: Source) {
         // no page has been seen to use it, so its results are empty
         api.Object = {
             forEach: noopFunc,
-            some: () => false,
-            keys: () => [],
+            some: falseFunc,
+            keys: noopArray,
         };
         api.library = { m_rnd: '', m_atfr: null };
         api.consent = {
-            get: () => ({}),
+            get: noopObject,
             set: noopFunc,
             setByPreset: noopFunc,
-            getByPurpose: () => ({}),
+            getByPurpose: noopObject,
             setByPurpose: noopFunc,
             setAllPurposes: noopFunc,
         };
@@ -1368,7 +1373,7 @@ export function Cxense(source: Source) {
             cceApi[name] = noopFunc;
         });
         // as the library when no element of a test is found; the library would give the element an id
-        cceApi.getDivId = () => null;
+        cceApi.getDivId = noopNull;
         const showRequestedWidget = requestWidget;
         if (showRequestedWidget) {
             // as the library: `run(widgetParams, context, callback)`,
@@ -1421,6 +1426,7 @@ export const CxenseNames = [
 Cxense.primaryName = CxenseNames[0];
 
 Cxense.injections = [
+    falseFunc,
     getCxenseSearchRequest,
     getCxenseWidgetAction,
     getCxenseWidgetData,
@@ -1428,6 +1434,10 @@ Cxense.injections = [
     getThrownValueMessage,
     hit,
     logMessage,
+    noopArray,
     noopFunc,
+    noopNull,
+    noopObject,
+    noopStr,
     runProtected,
 ];
