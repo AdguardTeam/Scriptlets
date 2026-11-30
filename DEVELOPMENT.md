@@ -204,8 +204,12 @@ regeneration during the release flow, which has no ticket number) use a
    `tests/scriptlets/index.test.js`, which `pnpm lint:test-lists` checks.
 5. Update `scripts/compatibility-table.json` with the new entry, except for
    a trusted scriptlet.
-6. Run `pnpm test:qunit scriptlets --name <name>` to verify.
-7. Run `pnpm wiki` to regenerate the wiki documentation.
+6. If the scriptlet has a counterpart in uBO or ABP, file a task to add it to
+   the compatibility table of scriptlets of AGTree
+   (`packages/agtree/src/compatibility-tables/scriptlets/` in tsurlfilter),
+   which the converters of this library use, e.g. `convertAdgToUbo()`.
+7. Run `pnpm test:qunit scriptlets --name <name>` to verify.
+8. Run `pnpm wiki` to regenerate the wiki documentation.
 
 ### Adding a New Redirect Resource
 
@@ -240,8 +244,15 @@ regeneration during the release flow, which has no ticket number) use a
 4. Add a QUnit test file at `tests/redirects/<name>.test.js` and import it in
    `tests/redirects/index.test.js`, which `pnpm lint:test-lists` checks.
 5. Update `scripts/compatibility-table.json` with the new entry.
-6. Run `pnpm test:qunit redirects --name <name>` to verify.
-7. Run `pnpm wiki` to regenerate the wiki documentation.
+6. File a task to add the redirect to the compatibility table of redirects of
+   AGTree (`packages/agtree/src/compatibility-tables/redirects/` in
+   tsurlfilter), with its uBO name if uBO has one, before the release. The
+   validators and converters of this library read that table, not
+   `scripts/compatibility-table.json`, so until a version of AGTree with it is
+   used here, `isValidAdgRedirectRule()` rejects rules with the redirect, and
+   `convertAdgRedirectToUbo()` does not convert it to its uBO name.
+7. Run `pnpm test:qunit redirects --name <name>` to verify.
+8. Run `pnpm wiki` to regenerate the wiki documentation.
 
 ### Updating Wiki Documentation
 
