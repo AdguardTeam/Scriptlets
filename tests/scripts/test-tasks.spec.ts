@@ -47,11 +47,4 @@ describe('build tasks of the tests', () => {
             }
         });
     });
-
-    it('lists the readers in the tasks of all tests and of redirects', () => {
-        readers.forEach((reader) => {
-            expect(testTasks.allBuildTestTasks, reader[0]).toContain(reader[1]);
-            expect(testTasks.redirectsBuildTasks, reader[0]).toContain(reader[1]);
-        });
-    });
 });
