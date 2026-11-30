@@ -14,6 +14,17 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ### Added
 
+- Support of all predefined values of `set-cookie`, e.g. `necessary`, `declined` or `essential`,
+  in `set-local-storage-item` and `set-session-storage-item` scriptlets [#572].
+- Support of negative integers down to `-32767`, e.g. `-1`, in `set-cookie`, `set-cookie-reload`,
+  `set-local-storage-item` and `set-session-storage-item` scriptlets [#590].
+- Support of the predefined values `approved`, `disapproved`, `dismiss`, `dismissed`, `none`, `functional`,
+  `granted`, `done`, `decline`, `closed`, `next`, `disagree`, `agree`, `set`, `unset` and `given` in `set-cookie`,
+  `set-cookie-reload`, `set-local-storage-item` and `set-session-storage-item` scriptlets, as in uBO.
+- Support of `[]`, `{}` and `""` values in `set-local-storage-item` and `set-session-storage-item` scriptlets.
+- Support of allowed values in double quotes, e.g. `"no"` or `"1"`, which are set with the quotes,
+  in `set-cookie`, `set-cookie-reload`, `set-local-storage-item` and `set-session-storage-item` scriptlets.
+
 ### Changed
 
 - `engines` in `package.json`: added the `node` requirement `>=22.23.5`,
@@ -26,6 +37,11 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 ### Removed
 
 ### Fixed
+
+- Integers are set as given in the rule, e.g. `00`, `0010000` or `-0`, by `set-cookie`, `set-cookie-reload`,
+  `set-local-storage-item` and `set-session-storage-item` scriptlets.
+- `set-cookie-reload` reloads the page once after it sets `[]` or `{}` for `emptyArr` or `emptyObj`,
+  or an integer with leading zeros, e.g. `00`.
 
 ### Security
 
@@ -1488,6 +1504,8 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 [v1.7.3]: https://github.com/AdguardTeam/Scriptlets/compare/v1.6.55...v1.7.3
 
 [#393]: https://github.com/AdguardTeam/Scriptlets/issues/393
+[#572]: https://github.com/AdguardTeam/Scriptlets/issues/572
 [#577]: https://github.com/AdguardTeam/Scriptlets/issues/577
 [#582]: https://github.com/AdguardTeam/Scriptlets/issues/582
 [#585]: https://github.com/AdguardTeam/Scriptlets/issues/585
+[#590]: https://github.com/AdguardTeam/Scriptlets/issues/590

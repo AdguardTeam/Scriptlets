@@ -1,9 +1,8 @@
 import {
     hit,
     logMessage,
-    nativeIsNaN,
     isCookieSetWithValue,
-    getLimitedCookieValue,
+    getLimitedValue,
     serializeCookie,
     isValidCookiePath,
     getCookiePath,
@@ -24,31 +23,7 @@ import {
  * ```
  *
  * - `name` — required, cookie name to be set
- * - `value` — required, cookie value; possible values:
- *     - positive decimal integer `<= 32767`
- *     - one of the predefined constants in any case variation:
- *         - `true` / `t`
- *         - `false` / `f`
- *         - `yes` / `y`
- *         - `no` / `n`
- *         - `ok`
- *         - `on` / `off`
- *         - `all`
- *         - `accept`/ `accepted` / `notaccepted`
- *         - `reject` / `rejected`
- *         - `allow` / `allowed`
- *         - `declined`
- *         - `disallow` / `deny` / `denied`
- *         - `enable` / `enabled`
- *         - `disable` / `disabled`
- *         - `mandatory`
- *         - `necessary` / `required`
- *         - `hide` / `hidden`
- *         - `essential` / `nonessential`
- *         - `checked` / `unchecked`
- *         - `forbidden` / `forever`
- *         - `emptyArr` to set an empty array `[]`
- *         - `emptyObj` to set an empty object `{}`
+ * - `value` — required, cookie value; the same values as in [set-cookie](#set-cookie) are allowed
  * - `path` — optional, cookie path, defaults to `/`; possible values:
  *     - `/` — root path
  *     - `none` — to set no path at all
@@ -75,13 +50,15 @@ import {
  * @added v1.3.14.
  */
 export function setCookieReload(source, name, value, path = '/', domain = '') {
-    if (isCookieSetWithValue(document.cookie, name, value)) {
+    const validValue = getLimitedValue(value, 'cookie');
+    if (validValue === null) {
+        logMessage(source, `Invalid cookie value: '${value}'`);
         return;
     }
 
-    const validValue = getLimitedCookieValue(value);
-    if (validValue === null) {
-        logMessage(source, `Invalid cookie value: '${value}'`);
+    // Compare with the value which is written, e.g. '[]' for 'emptyArr',
+    // so the page is reloaded only once
+    if (isCookieSetWithValue(document.cookie, name, validValue)) {
         return;
     }
 
@@ -106,7 +83,7 @@ export function setCookieReload(source, name, value, path = '/', domain = '') {
 
     // Only reload the page if cookie was set
     // https://github.com/AdguardTeam/Scriptlets/issues/212
-    if (isCookieSetWithValue(document.cookie, name, value)) {
+    if (isCookieSetWithValue(document.cookie, name, validValue)) {
         window.location.reload();
     }
 }
@@ -125,9 +102,8 @@ setCookieReload.primaryName = setCookieReloadNames[0];
 setCookieReload.injections = [
     hit,
     logMessage,
-    nativeIsNaN,
     isCookieSetWithValue,
-    getLimitedCookieValue,
+    getLimitedValue,
     serializeCookie,
     isValidCookiePath,
     getCookiePath,

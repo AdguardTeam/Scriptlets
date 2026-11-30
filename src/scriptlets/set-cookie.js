@@ -1,9 +1,8 @@
 import {
     hit,
     logMessage,
-    nativeIsNaN,
     isCookieSetWithValue,
-    getLimitedCookieValue,
+    getLimitedValue,
     serializeCookie,
     isValidCookiePath,
     getCookiePath,
@@ -27,7 +26,7 @@ import {
  *
  * - `name` — required, cookie name to be set
  * - `value` — required, cookie value; possible values:
- *     - positive decimal integer `<= 32767`
+ *     - decimal integer from `-32767` to `32767`, e.g. `-1`, set as given, e.g. `00` as `00`
  *     - one of the predefined constants in any case variation:
  *         - `true` / `t`
  *         - `false` / `f`
@@ -36,21 +35,35 @@ import {
  *         - `ok`
  *         - `on` / `off`
  *         - `all`
+ *         - `none`
  *         - `accept`/ `accepted` / `notaccepted`
  *         - `reject` / `rejected`
  *         - `allow` / `allowed`
- *         - `declined`
+ *         - `approved` / `disapproved`
+ *         - `agree` / `disagree`
+ *         - `decline` / `declined`
+ *         - `dismiss` / `dismissed`
+ *         - `granted` / `given`
  *         - `disallow` / `deny` / `denied`
  *         - `enable` / `enabled`
  *         - `disable` / `disabled`
  *         - `mandatory`
+ *         - `functional`
  *         - `necessary` / `required`
  *         - `hide` / `hidden`
  *         - `essential` / `nonessential`
  *         - `checked` / `unchecked`
  *         - `forbidden` / `forever`
+ *         - `set` / `unset`
+ *         - `done` / `closed` / `next`
+ *     - one of the predefined constants in exact case:
  *         - `emptyArr` to set an empty array `[]`
  *         - `emptyObj` to set an empty object `{}`
+ *     - any of the values above in double quotes, e.g. `"no"` or `"1"`, set with the quotes,
+ *       except `emptyArr` and `emptyObj`
+ *
+ *   The same values are allowed in [set-cookie-reload](#set-cookie-reload),
+ *   [set-local-storage-item](#set-local-storage-item) and [set-session-storage-item](#set-session-storage-item).
  * - `path` — optional, cookie path, defaults to `/`; possible values:
  *     - `/` — root path
  *     - `none` — to set no path at all
@@ -78,9 +91,9 @@ import {
  */
 /* eslint-enable max-len */
 export function setCookie(source, name, value, path = '/', domain = '') {
-    const validValue = getLimitedCookieValue(value);
+    const validValue = getLimitedValue(value, 'cookie');
     if (validValue === null) {
-        logMessage(source, `Invalid cookie value: '${validValue}'`);
+        logMessage(source, `Invalid cookie value: '${value}'`);
         return;
     }
 
@@ -118,9 +131,8 @@ setCookie.primaryName = setCookieNames[0];
 setCookie.injections = [
     hit,
     logMessage,
-    nativeIsNaN,
     isCookieSetWithValue,
-    getLimitedCookieValue,
+    getLimitedValue,
     serializeCookie,
     isValidCookiePath,
     getCookiePath,
