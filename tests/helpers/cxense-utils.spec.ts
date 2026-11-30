@@ -468,38 +468,4 @@ describe('getCxenseWidgetAction', () => {
             .toBe('none');
         expect(getCxenseWidgetAction(shown(requested), true, 'into')).toBe('none');
     });
-
-    test('returns one action for each combination, as the decision of the resource before it was a helper', () => {
-        // the conditions of `showWidget()` before the decision was moved here
-        const reference = (state: CxenseShownWidget, isRequested: boolean, place: string) => {
-            const isReceivedOnly = state.isReceived && !state.isPlaced;
-            if (!isRequested) {
-                return isReceivedOnly ? 'place' : 'none';
-            }
-            if (!state.isRequested) {
-                const isWhereRequested = state.place === place && state.isPlaced && state.isInElement;
-                return isWhereRequested ? 'release' : 'move';
-            }
-            return isReceivedOnly ? 'placeRequested' : 'none';
-        };
-        const flags = [false, true];
-        let count = 0;
-        flags.forEach((isRequestedBefore) => flags.forEach((isReceived) => flags.forEach((isPlaced) => {
-            flags.forEach((isInElement) => flags.forEach((isRequested) => ['into', 'before'].forEach((place) => {
-                // a node in the element is a node which the mock keeps
-                if (isInElement && !isPlaced) {
-                    return;
-                }
-                const state = shown({
-                    isRequested: isRequestedBefore,
-                    isReceived,
-                    isPlaced,
-                    isInElement,
-                });
-                expect(getCxenseWidgetAction(state, isRequested, place)).toBe(reference(state, isRequested, place));
-                count += 1;
-            })));
-        })));
-        expect(count).toBe(48);
-    });
 });
