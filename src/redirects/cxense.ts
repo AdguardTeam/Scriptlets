@@ -565,9 +565,10 @@ export function Cxense(source: Source) {
         const MAX_PENDING_WIDGETS = 50;
         const WIDGET_SEARCH_DELAY_MS = 50;
         const WIDGET_WATCH_AFTER_LOAD_MS = 10000;
-        // widgets shown for an element, i.e. placed in it or by it, each one once
+        // widgets requested for an element, by the page or for an empty element named after them, each one once,
+        // also if it is not shown, e.g. if it cannot be shown there or no item of it is received
         const widgetsOfElements = new WeakMap<Element, WidgetRecord[]>();
-        // responses of the widgets by their ids, with the fields of their items only, of `null` for a failed
+        // responses of the widgets by their ids, with the fields of their items only, or `null` for a failed
         // request, or `null` if it cannot be sent: each widget is requested once, also if the page renders
         // its element again, if no item is shown, or if the request fails
         const widgetResponses = new Map<string, Promise<unknown> | null>();
