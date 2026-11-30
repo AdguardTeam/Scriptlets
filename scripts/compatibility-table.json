@@ -28,23 +28,6 @@
             "ubo": "adjust-setTimeout.js (adjust-setTimeout, nano-setTimeout-booster, nano-setTimeout-booster.js, nano-stb, nano-stb.js)"
         },
         {
-            "adg": "call-nothrow",
-            "ubo": "call-nothrow.js (call-nothrow)"
-        },
-        {
-            "adg": "close-window",
-            "ubo": "close-window.js (window-close-if.js, window-close-if)"
-        },
-        {
-            "adg": "debug-current-inline-script"
-        },
-        {
-            "adg": "debug-on-property-read"
-        },
-        {
-            "adg": "debug-on-property-write"
-        },
-        {
             "adg": "adobe-analytics"
         },
         {
@@ -61,10 +44,27 @@
             "ubo": "amazon-apstag.js (amazon-apstag)"
         },
         {
+            "adg": "call-nothrow",
+            "ubo": "call-nothrow.js (call-nothrow)"
+        },
+        {
             "adg": "chartbeat"
         },
         {
+            "adg": "close-window",
+            "ubo": "close-window.js (window-close-if.js, window-close-if)"
+        },
+        {
             "adg": "cxense"
+        },
+        {
+            "adg": "debug-current-inline-script"
+        },
+        {
+            "adg": "debug-on-property-read"
+        },
+        {
+            "adg": "debug-on-property-write"
         },
         {
             "adg": "didomi-loader"
@@ -280,12 +280,6 @@
             "adg": "sensors-analytics"
         },
         {
-            "adg": "vwo"
-        },
-        {
-            "adg": "wurfl"
-        },
-        {
             "adg": "set-attr",
             "ubo": "set-attr.js (set-attr)"
         },
@@ -316,6 +310,12 @@
         {
             "adg": "spoof-css",
             "ubo": "spoof-css.js"
+        },
+        {
+            "adg": "vwo"
+        },
+        {
+            "adg": "wurfl"
         },
         {
             "adg": "xml-prune",
