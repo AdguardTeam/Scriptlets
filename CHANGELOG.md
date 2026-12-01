@@ -24,21 +24,14 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
   and show the page hidden by the prehiding snippet of Adobe Target or of the Adobe Web SDK at once [#588].
 - `adobe-analytics` redirect resource and scriptlet which mock AppMeasurement of Adobe Analytics.
 - `adobe-visitor` redirect resource and scriptlet which mock the Experience Cloud Identity Service of Adobe,
-  and set a session `AMCV_<orgId>` cookie with a dummy id, the same for every visitor, if there is none,
-  once the ECID category of `adobe.optIn` is approved, as the library, as some sites read the id from it,
-  e.g. video players; with `isOptInStorageEnabled`, they store the decision of the visitor in the `adobeujs-optin`
-  cookie, as the library.
+  and set the `AMCV_<orgId>` cookie with a dummy id, which some sites read, and `adobeujs-optin` with the decision
+  of the visitor if the page enables its storage.
 - `adobe-tags` redirect resource and scriptlet which mock the library of Adobe Tags, `_satellite`,
   with the Adobe libraries which it usually contains, so it sets the cookies of `adobe-visitor` as well,
   and show the page hidden by the prehiding snippet of Adobe Target or of the Adobe Web SDK at once [#588].
-- `cxense` redirect resource and scriptlet which mock `cx.js` and `cx.cce.js` of Cxense (Piano),
-  so that pages which use them work without them, including the Cxense site search, and widgets
-  of recommended pages, which are shown as a plain list of links with their images. It sends the search request
-  of the page and the requests of the widget items itself, with `fetch()` and without cookies, so where `cxense.com`
-  is blocked, they need exception rules, i.e. for widgets
-  `@@||api.cxense.com/public/widget/data?json=$xmlhttprequest,domain=example.org`, and for the search
-  `@@||api.cxense.com/document/search?$xmlhttprequest,domain=example.org`, unless the search is allowed
-  already, e.g. by `@@||api.cxense.com/document/search?` of AdGuard Tracking Protection filter.
+- `cxense` redirect resource and scriptlet which mock `cx.js` and `cx.cce.js` of Cxense (Piano), so that its site
+  search and widgets of recommended pages keep working. They send these requests themselves, so they need
+  exception rules where `cxense.com` is blocked.
 - `sensors-analytics` redirect resource and scriptlet which mock the JavaScript SDK of Sensors Analytics,
   so that pages which call it without a check work without it.
 - `chartbeat` redirect resource and scriptlet which mock `chartbeat.js` and `chartbeat_mab.js` of Chartbeat,
