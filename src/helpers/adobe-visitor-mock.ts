@@ -22,7 +22,8 @@ type PlainRecord = Record<string, unknown>;
  * the library on a previous visit, is honored, also if it is saved after the instance is created,
  * see `readSavedOptOut()`; otherwise the opt-out is `NONE`, as the library when the visitor has not opted out.
  *
- * Requires `noopFunc()` and `runProtected()` to be injected as well.
+ * Requires `noopFunc()`, `falseFunc()`, `trueFunc()`, `noopNull()`, `noopStr()` and `runProtected()`
+ * to be injected as well.
  *
  * @param orgId Organization id, e.g. `ABC@AdobeOrg`.
  * @param config Configuration of the page, copied to the instance, e.g. its `loadTimeout`.
@@ -390,8 +391,8 @@ export function getAdobeOptInCookieDomain(configuredDomain?: unknown): string {
  * directly and do not work without it, e.g. the video player of `play.history.com`, see `setDummyIdCookie()`;
  * as the library, only when the ECID category is approved, see `setDummyIdCookieOfInstance()`.
  *
- * Requires `createAdobeVisitorInstance()`, `getAdobeOptInCookieDomain()`, `noopFunc()` and `runProtected()`
- * to be injected as well.
+ * Requires `createAdobeVisitorInstance()`, `getAdobeOptInCookieDomain()`, `noopFunc()`, `falseFunc()`,
+ * `trueFunc()`, `noopNull()`, `noopStr()` and `runProtected()` to be injected as well.
  *
  * @param isOptInCreated Whether `adobe.optIn` is created at once if `Visitor` is installed by this call,
  * i.e. not if it is a library of the page, which creates its own one.

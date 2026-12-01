@@ -19,7 +19,8 @@ type PlainRecord = Record<string, unknown>;
  * so that e.g. `_satellite.getVisitorId().getMarketingCloudVisitorID()` does not throw.
  * `window.__satelliteLoaded` is set, as by the library, so that a real library loaded later is not run.
  *
- * Requires `createAdobeVisitorInstance()`, `noopFunc()` and `runProtected()` to be injected as well.
+ * Requires `createAdobeVisitorInstance()`, `noopFunc()`, `falseFunc()`, `trueFunc()`, `noopNull()`, `noopStr()`
+ * and `runProtected()` to be injected as well.
  *
  * @returns `true` if the mock was installed.
  */

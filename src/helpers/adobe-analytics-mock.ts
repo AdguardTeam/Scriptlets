@@ -13,8 +13,8 @@ type PlainRecord = Record<string, unknown>;
  * Tracking calls do nothing, except that `tl()` runs its done action, e.g. navigates to the link, as the real one,
  * and no cookies are written. The tracker `s` is not created, as the library does not create it either.
  *
- * Requires `noopFunc()`, `runProtected()`, `appMeasurementUnescape()` and `getAppMeasurementQueryParam()`
- * to be injected as well.
+ * Requires `noopFunc()`, `falseFunc()`, `trueFunc()`, `runProtected()`, `appMeasurementUnescape()`
+ * and `getAppMeasurementQueryParam()` to be injected as well.
  *
  * @returns `true` if anything was installed.
  */
