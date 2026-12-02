@@ -5,6 +5,7 @@ import {
     getRedirectsInstance,
     recordPageEffects,
     stubReadyState,
+    trackPageWatchers,
 } from '../helpers';
 
 const { test, module } = QUnit;
@@ -23,13 +24,22 @@ const before = async () => {
     redirects = await getRedirectsInstance();
 };
 
+// The resource observes the page for the styles of the flicker control until it is loaded, which the tests fake,
+// so the observer is stopped after each test, also if a test ends before it calls the captured `load` listener.
+let stopPageWatchers = () => {};
+
+const beforeEach = () => {
+    stopPageWatchers = trackPageWatchers();
+};
+
 const afterEach = () => {
+    stopPageWatchers();
     clearGlobalProps('pSUPERFLY', 'pSUPERFLY_mab', '_cba', '_cbq', '_sf_async_config', 'chartbeatFlicker');
     document.querySelectorAll('.chartbeat-test').forEach((element) => element.remove());
     document.body.style.visibility = '';
 };
 
-module(name, { before, afterEach });
+module(name, { before, beforeEach, afterEach });
 
 /**
  * Runs the snippet of image and headline testing of the Chartbeat documentation, which hides headlines and images

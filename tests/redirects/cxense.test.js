@@ -7,6 +7,7 @@ import {
     recordPageEffects,
     sleep,
     stubReadyState,
+    trackPageWatchers,
 } from '../helpers';
 
 const { test, module } = QUnit;
@@ -24,6 +25,10 @@ const WIDGET_WATCH_AFTER_LOAD_MS = 10000;
 const nativeSetTimeout = window.setTimeout;
 // functions which stop watching for widget elements, 10 seconds after the page is loaded
 let stopWatching = [];
+// The resource observes the page for widget elements, also while it is loading, which the tests fake, so the observer
+// and the searches which it schedules are stopped after each test, also if a test ends before it calls the captured
+// `load` listener, which schedules the stop of the watch.
+let stopPageWatchers = () => {};
 
 /**
  * Stops the resources which watch for widget elements, as 10 seconds after the page is loaded.
@@ -42,9 +47,13 @@ const beforeEach = () => {
         }
         return nativeSetTimeout(callback, delay, ...args);
     };
+    // after the function above, which it wraps, so that the other timers, e.g. the searches of the resource,
+    // are tracked as well
+    stopPageWatchers = trackPageWatchers();
 };
 
 const afterEach = () => {
+    stopPageWatchers();
     // the resources run a last search when they stop, after the test has restored the real `fetch()`,
     // so that a widget pending when a test fails, e.g. as its element is in the page, is not requested
     const realFetch = window.fetch;

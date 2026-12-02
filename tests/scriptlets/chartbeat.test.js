@@ -1,16 +1,27 @@
 /* eslint-disable no-underscore-dangle */
-import { clearGlobalProps, runScriptlet, stubReadyState } from '../helpers';
+import {
+    clearGlobalProps,
+    runScriptlet,
+    stubReadyState,
+    trackPageWatchers,
+} from '../helpers';
 
 const { test, module } = QUnit;
 const name = 'chartbeat';
 
+// The scriptlet observes the page for the styles of the flicker control until it is loaded, which the tests fake,
+// so the observer is stopped after each test, also if a test ends before it calls the captured `load` listener.
+let stopPageWatchers = () => {};
+
 const beforeEach = () => {
+    stopPageWatchers = trackPageWatchers();
     window.__debug = () => {
         window.hit = 'FIRED';
     };
 };
 
 const afterEach = () => {
+    stopPageWatchers();
     clearGlobalProps('hit', '__debug', 'pSUPERFLY', 'pSUPERFLY_mab', '_cba', '_cbq');
     document.querySelectorAll('.chartbeat-test').forEach((element) => element.remove());
 };
