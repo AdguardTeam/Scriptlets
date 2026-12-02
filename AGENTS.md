@@ -672,9 +672,13 @@ Project-specific rules:
     `code.finish()`, the resource SHOULD call it in the same way in an arrow
     function passed to the helper, e.g. `runProtected(() => code.finish(), [])`,
     or MAY call it so in a `try` at the call site, with a comment, e.g. the
-    commands of `jad` and `prebid`. A callback whose return value is needed,
-    e.g. `register()` in `adobe-target`, MAY be called in a `try` at the call
-    site, with a comment, as the helper returns nothing.
+    commands of `jad` and `prebid`. When the helper is used for a callback which
+    the library calls by its `call()` with a receiver, e.g. the handlers of
+    `event_emitter.on()` of `optimizely`, the call is kept in the arrow
+    function, without the third argument, as the helper calls the callback by
+    its `apply()`. A callback whose return value is needed, e.g. `register()` in
+    `adobe-target`, MAY be called in a `try` at the call site, with a comment,
+    as the helper returns nothing.
 
     **Rationale**: The helper calls the callback as the mocked libraries do,
     by default without a receiver, i.e. with `null`, as `apply(null, args)` of
@@ -688,31 +692,32 @@ Project-specific rules:
     page has set on the callback is used, and the callback is not called if it
     is not a function, while a library which calls the callback directly does
     neither, and a spread call would need a Babel helper which is not in the
-    built resource. It returns nothing, as
-    mocked methods return its result, e.g.
-    `getUser: (callback) => runProtected(callback, [null])`, which would return
-    the value of the callback of the page otherwise.
+    built resource. It returns nothing, also if the callback returns a value, so
+    that a mocked method which returns its result, e.g.
+    `getUser: (callback) => runProtected(callback, [null])`, returns nothing, as
+    the library, and not the value of the callback of the page.
 
 24. Redirect resources and scriptlets which send a request instead of the mocked library, to keep
     a function of the page, e.g. the site search and the widgets of `cxense`, MUST send it with
-    `fetch()` and `credentials: 'omit'`, to a fixed host and path, with nothing which identifies
-    the visitor or the page unless the page itself has put it in the request, and MUST use only
-    data of the response: no code or markup of it is run or inserted, e.g. no JSONP script,
-    no template, no `innerHTML`. Text is set with `textContent`, and URLs of the response are parsed
-    and limited, e.g. to the site of the page, in a helper covered by a Vitest spec, see rule 14.
-    A host is of the site of the page only if it is the host of the page, without `www.`, or its
-    subdomain: the registrable domain MUST NOT be guessed, e.g. from the number or the length of
-    labels. Resources named by the response, e.g. images, MUST be requested the same way, with
-    `redirect: 'error'`, and shown from the fetched data, e.g. a blob, not by an element which
-    requests the URL itself, e.g. `img`.
+    `fetch()`, `credentials: 'omit'` and `referrerPolicy: 'no-referrer'`, to a fixed host and path,
+    with nothing which identifies the visitor or the page unless the page itself has put it in the
+    request, and MUST use only data of the response: no code or markup of it is run or inserted,
+    e.g. no JSONP script, no template, no `innerHTML`. Text is set with `textContent`, and URLs of
+    the response are parsed and limited, e.g. to the site of the page, in a helper covered by a
+    Vitest spec, see rule 14. A host is of the site of the page only if it is the host of the page,
+    without `www.`, or its subdomain: the registrable domain MUST NOT be guessed, e.g. from the
+    number or the length of labels. Resources named by the response, e.g. images, MUST be requested
+    the same way, with `redirect: 'error'`, and shown from the fetched data, e.g. a blob, not by an
+    element which requests the URL itself, e.g. `img`.
     A request which the page has not made itself, e.g. of a widget, MUST have a fixed URL format
     which is documented in the JSDoc with an exception rule for it, limited to its request type
     if the library sends another one, e.g. `$xmlhttprequest` instead of a script, and it MUST be
     sent once: a failed or empty response is not requested again, and nothing is changed for it.
 
     **Rationale**: The mocked library is blocked because it tracks the visitor, so its mock must
-    not send an id, cookies or the URL of the page, and must not run code which the blocked
-    service sends. A documented request lets filter lists allow the request of the mock while
+    not send an id, cookies or the URL of the page, and must not run code which the blocked service
+    sends. Without the referrer policy, `fetch()` may send the URL of the page or its origin in the
+    `Referer` header. A documented request lets filter lists allow the request of the mock while
     the requests of the real library stay blocked. Without a list of public suffixes, a guess takes
     unrelated sites of one suffix for the same site, e.g. `a.github.io` and `b.github.io`.
     An `img` element follows a redirect of an allowed URL to any host, and sends the cookies
