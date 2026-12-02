@@ -25,7 +25,7 @@ RUN pnpm config set store-dir /pnpm-store
 # Stage: base-puppeteer
 # Heavy base with bundled Chromium — used only for QUnit tests
 # ============================================================================
-FROM adguard/puppeteer-runner:22.21.1--24.35.0--0 AS base-puppeteer
+FROM adguard/puppeteer-runner:22.23.5--24.35.0--0 AS base-puppeteer
 SHELL ["/bin/bash", "-lc"]
 
 WORKDIR /scriptlets
