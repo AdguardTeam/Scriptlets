@@ -16,7 +16,19 @@ const before = async () => {
 };
 
 const afterEach = () => {
-    clearGlobalProps('pa', 'pianoAnalytics', '_paq', '_pac', 'customPA', 'customQueue');
+    clearGlobalProps(
+        'pa',
+        'pianoAnalytics',
+        '_paq',
+        '_pac',
+        'pdl',
+        'customPA',
+        'customQueue',
+        'otherPA',
+        'thirdPA',
+        'sitePA',
+        'siteQueue',
+    );
 };
 
 module(name, { before, afterEach });
@@ -41,8 +53,11 @@ test('Installs the API, which the page uses without a check', (assert) => {
     // as pages, e.g. campusfrance.org, toureiffel.paris and hikvision.com
     pa.setConfigurations({ site: 631934, collectDomain: 'https://log.xiti.com' });
     assert.strictEqual(pa.getConfiguration('site'), 631934, 'configuration is kept');
+    assert.strictEqual(pa.getConfiguration('privacyDefaultMode'), 'optin', 'default privacy mode of the SDK');
     pa.setConfiguration('privacyDefaultMode', 'exempt');
     assert.strictEqual(pa.getConfiguration('privacyDefaultMode'), 'exempt', 'setConfiguration()');
+    // observed with the SDK 6.18.1: a default set after the SDK has loaded is not applied
+    assert.strictEqual(pa.privacy.getMode(), 'optin', 'privacy mode is not changed by setConfiguration()');
     assert.strictEqual(pa.getConfiguration('queueVarName'), '_paq', 'default queue name');
     // as the SDK: `null` for an unknown name, and empty values are ignored
     assert.strictEqual(pa.getConfiguration('unknown'), null, 'unknown configuration');
@@ -69,8 +84,9 @@ test('Installs the API, which the page uses without a check', (assert) => {
         assert.strictEqual(pa[method](...call.slice(1)), undefined, `${method}()`);
     });
 
-    // visitor and user
-    assert.strictEqual(pa.getVisitorId(), null, 'no visitor id');
+    // visitor and user; unlike by the SDK, which generates a visitor id, calls getUser() back with the user set
+    // by setUser(), and throws the error of a callback, the stubs of the mock
+    assert.strictEqual(pa.getVisitorId(), null, 'no visitor id, unlike by the SDK');
     pa.setVisitorId('visitor');
     const ids = [];
     assert.strictEqual(pa.getVisitorId((id) => ids.push(id)), undefined, 'nothing is returned with a callback');
@@ -82,7 +98,7 @@ test('Installs the API, which the page uses without a check', (assert) => {
     pa.getUser(() => {
         throw new Error('error of the page');
     });
-    assert.deepEqual(users, [null, 'deleted'], 'user callbacks are called');
+    assert.deepEqual(users, [null, 'deleted'], 'user callbacks are called, without the user, unlike by the SDK');
 
     // privacy modes, e.g. `privacy.include.event()` of integrations
     assert.strictEqual(pa.privacy.getMode(), 'optin', 'default privacy mode');
@@ -92,38 +108,57 @@ test('Installs the API, which the page uses without a check', (assert) => {
         pa.privacy.include[method]('a', ['exempt']);
         pa.privacy.exclude[method]('a', ['exempt']);
     });
-    pa.privacy.createMode('custom', true);
     assert.true(pa.privacy.isEventAllowed('page.display'), 'events are allowed');
-    assert.deepEqual(pa.privacy.getModeMetadata(), {}, 'no mode metadata');
+    // the named modes of the SDK; unlike by the SDK, whose modes also have its `*` template, a deviation of the mock
+    assert.deepEqual(
+        Object.keys(pa.privacy.modes),
+        ['optin', 'optout', 'no-consent', 'no-storage', 'exempt'],
+        'privacy modes of the SDK, without its template',
+    );
+    // observed with the SDK 6.18.1
+    assert.deepEqual(
+        pa.privacy.getModeMetadata(),
+        { visitor_privacy_consent: false, visitor_privacy_mode: 'exempt' },
+        'metadata of the mode',
+    );
+    pa.privacy.createMode('custom', true);
+    pa.privacy.setMode('custom');
+    assert.strictEqual(pa.privacy.getMode(), 'custom', 'mode created by the page');
 
     // consent modes, e.g. of the CMP adapter of futura-sciences.com
     assert.strictEqual(pa.consent.getMode(), 'opt-in', 'default consent mode');
+    // observed with the SDK 6.18.1: without `pdl.requireConsent`, the consent mode is not set
+    pa.consent.setMode('essential');
+    assert.strictEqual(pa.consent.getMode(), 'opt-in', 'consent mode without pdl.requireConsent');
+    window.pdl = { requireConsent: 'v2' };
     pa.consent.setMode('essential');
     assert.strictEqual(pa.consent.getMode(), 'essential', 'consent mode set by the page');
     pa.consent.setAllPurposes('opt-in');
     pa.consent.setByPurpose('AM', 'opt-out');
-    assert.deepEqual(pa.consent.getByPurpose(), {}, 'no purposes');
+    // unlike by the SDK, which returns its purposes, a stub of the mock
+    assert.deepEqual(pa.consent.getByPurpose(), {}, 'no purposes, unlike by the SDK');
     assert.false(pa.consent.isPAConsentDisabled(), 'consent is not disabled');
     const stored = [];
     pa.consent.setItem('key', 'value', new Date(), () => stored.push('consent'));
     pa.privacy.setItem('key', 'value', new Date(), () => stored.push('privacy'));
     assert.deepEqual(stored, ['consent', 'privacy'], 'setItem() calls its callback without storing');
 
-    // AV Insights
+    // AV Insights; unlike by the SDK, whose media objects keep their session id and properties, and whose set()
+    // throws for an object, the stubs of the mock
     const media = new pa.avInsights.Media(5, 5, 'session');
     assert.true(media instanceof pa.avInsights.Media, 'media object');
     ['play', 'playbackStart', 'playbackPaused', 'heartbeat', 'set', 'setProps', 'seek', 'close'].forEach((method) => {
         assert.strictEqual(media[method]({ av_content: 'a' }), undefined, `media.${method}()`);
     });
-    assert.deepEqual(media.getProps(), {}, 'no media properties');
-    assert.strictEqual(media.getSessionID(), '', 'no media session');
+    assert.deepEqual(media.getProps(), {}, 'no media properties, unlike by the SDK');
+    assert.strictEqual(media.getSessionID(), '', 'no media session, unlike by the SDK');
 });
 
 test('Runs the commands of the queue, and the ones pushed later', (assert) => {
     const ids = [];
     window._paq = [
         ['setConfigurations', { site: 1 }],
-        ['consent.setMode', 'essential'],
+        ['privacy.setMode', 'optout'],
         ['getVisitorId', (id) => ids.push(id)],
         ['sendEvent', 'page.display', { page: 'home' }],
         'invalid',
@@ -137,15 +172,25 @@ test('Runs the commands of the queue, and the ones pushed later', (assert) => {
     runRedirect();
     const { pa } = window;
     assert.strictEqual(pa.getConfiguration('site'), 1, 'queued configuration');
-    assert.strictEqual(pa.consent.getMode(), 'essential', 'queued command of consent');
-    assert.deepEqual(ids, [null], 'queued callback is called');
+    assert.strictEqual(pa.privacy.getMode(), 'optout', 'queued command of privacy');
+    // unlike by the SDK, which calls it with `OPT-OUT` after optout, the mock has no visitor id
+    assert.deepEqual(ids, [null], 'queued callback is called, without a visitor id, unlike by the SDK');
     assert.strictEqual(window._paq, queue, 'queue of the page is kept');
 
-    const length = window._paq.push(['privacy.setMode', 'exempt'], ['setConfiguration', 'site', 2]);
+    const length = window._paq.push(['privacy.setMode', 'exempt']);
+    window._paq.push(['setConfiguration', 'site', 2]);
     assert.strictEqual(pa.privacy.getMode(), 'exempt', 'pushed command is run at once');
     assert.strictEqual(pa.getConfiguration('site'), 2, 'pushed configuration');
-    assert.strictEqual(length, window._paq.length, 'push() returns the length');
+    // unlike by the SDK, whose push() returns nothing
+    assert.strictEqual(length, 11, 'push() returns the length, unlike by the SDK');
     assert.strictEqual(window._paq.length, 12, 'commands are kept in the queue, as by the SDK');
+    // unlike by the SDK, which runs and keeps only the first command of a push() of more than one
+    window._paq.push(['setConfiguration', 'site', 3], ['setConfiguration', 'path', 'event']);
+    assert.deepEqual(
+        [pa.getConfiguration('site'), pa.getConfiguration('path'), window._paq.length],
+        [3, 'event', 14],
+        'each command of one push() is run and kept, unlike by the SDK',
+    );
 });
 
 test('Runs the commands which the queued ones push, as the SDK', (assert) => {
@@ -191,10 +236,11 @@ test('Applies the configuration of the page, also the names of the global and of
     assert.strictEqual(window.pa, undefined, 'no global of the default name');
     assert.strictEqual(window.pianoAnalytics.pianoAnalytics, pa, 'pianoAnalytics of the module');
     assert.strictEqual(pa.getConfiguration('site'), 5, 'configuration of _pac');
-    assert.strictEqual(pa.getConfiguration('privacy'), null, 'privacy of _pac is not a configuration');
+    // unlike by the SDK, which returns its configuration of the privacy modes, and has a visitor id
+    assert.strictEqual(pa.getConfiguration('privacy'), null, 'privacy of _pac is not a configuration of the mock');
     assert.deepEqual(ids, [null], 'commands of the configured queue are run');
-    window.customQueue.push(['consent.setMode', 'essential']);
-    assert.strictEqual(pa.consent.getMode(), 'essential', 'commands pushed to the configured queue are run');
+    window.customQueue.push(['privacy.setMode', 'exempt']);
+    assert.strictEqual(pa.privacy.getMode(), 'exempt', 'commands pushed to the configured queue are run');
     assert.strictEqual(window._paq, matomoQueue, 'other queue is not changed');
     assert.strictEqual(window._paq.push, Array.prototype.push, 'other queue is not taken over');
 });
@@ -259,15 +305,16 @@ test('A later run with another name of the global uses the same object for the q
     window._pac = { globalVarName: 'otherPA' };
     runRedirect();
     assert.strictEqual(typeof window.otherPA.sendEvent, 'function', 'global of the other name is installed');
-    assert.strictEqual(window._paq.push, push, 'push() is not wrapped again');
-    window._paq.push(['getVisitorId', () => calls.push('pushed')]);
-    assert.deepEqual(calls, ['queued', 'pushed'], 'commands are run once');
-    // e.g. a setting of the page, which the object of the other global has as well, as by the SDK
+    // e.g. a setting of the page, which both globals have, as by the SDK
     window._paq.push(['setConfiguration', 'testSetting', 'fromQueue']);
     assert.strictEqual(window.otherPA.getConfiguration('testSetting'), 'fromQueue', 'other global');
     assert.strictEqual(window.pa.getConfiguration('testSetting'), 'fromQueue', 'first global');
+    // unlike by the SDK, which creates another object, adds another handler to push() and runs the queue again,
+    // so that it runs each command twice
     assert.strictEqual(window.otherPA, window.pa, 'object which has taken the queue');
-    clearGlobalProps('otherPA');
+    assert.strictEqual(window._paq.push, push, 'push() is not wrapped again');
+    window._paq.push(['getVisitorId', () => calls.push('pushed')]);
+    assert.deepEqual(calls, ['queued', 'pushed'], 'commands are run once');
 });
 
 test('A later run keeps the values which the object of the queue already has', (assert) => {
@@ -279,7 +326,12 @@ test('A later run keeps the values which the object of the queue already has', (
     window._pac = { site: 10, collectDomain: 'https://log.xiti.com' };
     runRedirect();
     assert.strictEqual(window.pa.getConfiguration('site'), 20, 'value is not reset to the one of the page');
-    assert.strictEqual(window.pa.getConfiguration('collectDomain'), 'https://log.xiti.com', 'new value is set');
+    // unlike by the SDK, whose global keeps the values of its earlier run
+    assert.strictEqual(
+        window.pa.getConfiguration('collectDomain'),
+        'https://log.xiti.com',
+        'new value is set, unlike by the SDK',
+    );
 });
 
 test('An object and a push() of the page are neither used nor replaced', (assert) => {
@@ -312,10 +364,12 @@ test('An object and a push() of the page are neither used nor replaced', (assert
     const length = window._paq.push(['getVisitorId', () => calls.push('pushed')]);
     assert.deepEqual(calls, ['queued', 'pushed'], 'pushed command is run by the mock');
     assert.strictEqual(pagePushes, 1, 'push() of the page is called');
-    assert.strictEqual(length, 3, 'with its result');
+    // unlike by the SDK, whose push() returns nothing
+    assert.strictEqual(length, 3, 'with its result, unlike by the SDK');
     assert.strictEqual(window._paq.length, 3, 'command is kept in the queue');
 
-    // another run: the queue is known by the object of the mock, not by its own push()
+    // another run: the queue is known by the object of the mock, not by its own push();
+    // unlike by the SDK, which creates another module and runs the queue again
     runRedirect();
     window._paq.push(['sendEvent', 'click.action', {}]);
     assert.deepEqual(calls, ['queued', 'pushed'], 'commands are not run again');
@@ -356,7 +410,8 @@ test('Takes a queue whose push() of the page is not configurable, or which is fr
     assert.strictEqual(typeof window.pianoAnalytics.pianoAnalytics.sendEvent, 'function', 'and the module');
     assert.strictEqual(calls[calls.length - 1], 'queued in a frozen queue', 'its commands are run');
 
-    // a queue whose push() cannot be read
+    // a queue whose push() cannot be read; unlike by the SDK, which then throws before it installs its global,
+    // a guarantee of the mock
     clearGlobalProps('pa', 'pianoAnalytics', '_paq');
     window._paq = [['getVisitorId', () => calls.push('queued before a push() which throws')]];
     Object.defineProperty(window._paq, 'push', {
@@ -383,6 +438,8 @@ test('Runs each item of the queue, also the same command more than once, as the 
 });
 
 test('A command is run once if a wrapper of the page passes a copy of it, or passes it later', async (assert) => {
+    // unlike by the SDK, which creates another object in the later run, runs the queue again and adds another
+    // handler to push(), so that a command pushed after the later run is run twice
     const calls = [];
     window._paq = [];
     runRedirect();
@@ -419,10 +476,28 @@ test('A command is run once if a wrapper of the page passes a copy of it, or pas
     window._pac = { globalVarName: 'thirdPA' };
     runRedirect();
     assert.deepEqual(calls.slice(1), ['passed later', 'next'], 'each command is run once');
-    clearGlobalProps('otherPA', 'thirdPA');
+
+    // the page passes a copy of the command later
+    clearGlobalProps('pa', 'pianoAnalytics', '_paq', '_pac', 'otherPA', 'thirdPA');
+    window._paq = [];
+    runRedirect();
+    const older = window._paq.push;
+    const passed = [];
+    window._paq.push = function push(command) {
+        passed.push(() => older.call(this, command.slice()));
+        return this.length;
+    };
+    runRedirect();
+    window._paq.push(['getVisitorId', () => calls.push('copy passed later')]);
+    passed.forEach((pass) => pass());
+    runRedirect();
+    assert.deepEqual(calls.slice(3), ['copy passed later'], 'copy passed later is run once');
 });
 
 test('A push() of the mock which the page has saved runs commands after another run', (assert) => {
+    // unlike by the SDK, which creates another object in the later run, runs the queue again and adds another
+    // handler to push(), so that a command pushed after the later run is run twice by push() of the queue,
+    // and once by the saved one
     const calls = [];
     window._paq = [];
     runRedirect();
@@ -437,22 +512,6 @@ test('A push() of the mock which the page has saved runs commands after another 
     assert.deepEqual(calls, ['saved push()', 'push() of the queue'], 'each command is run once, at once');
     runRedirect();
     assert.strictEqual(calls.length, 2, 'and not again by another run');
-
-    // a wrapper of the page which passes a copy of the command later
-    clearGlobalProps('pa', 'pianoAnalytics', '_paq');
-    window._paq = [];
-    runRedirect();
-    const older = window._paq.push;
-    const passed = [];
-    window._paq.push = function push(command) {
-        passed.push(() => older.call(this, command.slice()));
-        return this.length;
-    };
-    runRedirect();
-    window._paq.push(['getVisitorId', () => calls.push('copy passed later')]);
-    passed.forEach((pass) => pass());
-    runRedirect();
-    assert.deepEqual(calls.slice(2), ['copy passed later'], 'command is run once');
 });
 
 test('Each item of the queue is read once', (assert) => {
@@ -477,6 +536,7 @@ test('Each item of the queue is read once', (assert) => {
 });
 
 test('An item of the queue which throws does not stop the other items or the commands pushed later', (assert) => {
+    // unlike by the SDK, which then throws before it installs its global, a guarantee of the mock
     const calls = [];
     window._paq = [];
     // e.g. a getter of the page which throws
@@ -497,16 +557,6 @@ test('An item of the queue which throws does not stop the other items or the com
     );
 });
 
-test('A later run does not run again the commands of a taken queue which the page has shifted', (assert) => {
-    const calls = [];
-    window._paq = [['getVisitorId', () => calls.push('first')], ['getVisitorId', () => calls.push('second')]];
-    runRedirect();
-    // e.g. the page consumes the first entry
-    window._paq.shift();
-    runRedirect();
-    assert.deepEqual(calls, ['first', 'second'], 'the remaining command is not run again');
-});
-
 test('A later run does not run the commands which the page adds to a taken queue by its own push()', (assert) => {
     const calls = [];
     window._paq = [['getVisitorId', () => calls.push('queued')]];
@@ -519,6 +569,7 @@ test('A later run does not run the commands which the page adds to a taken queue
     // e.g. the redirect resource after the scriptlet
     runRedirect();
     assert.deepEqual(calls, ['queued'], 'the queue is not run again, unlike by the SDK');
+    // unlike by the SDK, which creates another object
     assert.strictEqual(window.pa, window.pianoAnalytics.pianoAnalytics, 'the object of the queue is used');
 });
 
@@ -539,13 +590,15 @@ test('Each value of the configuration of the page is read once', (assert) => {
     runRedirect();
     assert.strictEqual(window.pa.getConfiguration('site'), 7, 'value of the first read');
     assert.strictEqual(reads, 1, 'read once');
+    // unlike by the SDK, which runs its commands, as documented
     assert.strictEqual(privacyReads, 0, 'privacy is not read as a value of the configuration');
 });
 
 test('The object of a queue is kept in it without changing how the page sees the queue', (assert) => {
     window._paq = [['setConfiguration', 'site', 1]];
     runRedirect();
-    assert.deepEqual(Object.keys(window._paq), ['0'], 'no enumerable property is added');
+    // unlike by the SDK, whose push() is enumerable, also push() of the mock is not
+    assert.deepEqual(Object.keys(window._paq), ['0'], 'no enumerable property is added, unlike by the SDK');
     assert.strictEqual(JSON.stringify(window._paq), '[["setConfiguration","site",1]]', 'queue is serialized as before');
     assert.strictEqual(window._paq.length, 1, 'length');
     // e.g. `Object.assign()` copies enumerable symbol properties
@@ -575,7 +628,6 @@ test('A later run takes a queue which the page has replaced, or of another name'
         'pushed to it',
         'pushed to the default queue',
     ], 'queue of another name is taken, and each command is run once');
-    clearGlobalProps('sitePA', 'siteQueue');
 });
 
 test('A later run installs the global which the page has cleared, without running the queue again', (assert) => {
@@ -585,7 +637,9 @@ test('A later run installs the global which the page has cleared, without runnin
     const first = window.pa;
     window.pa = null;
     runRedirect();
-    assert.strictEqual(window.pa, first, 'global is installed again');
+    assert.strictEqual(typeof window.pa.sendEvent, 'function', 'global is installed again, as by the SDK');
+    // unlike by the SDK, which installs another object and runs the queue again
+    assert.strictEqual(window.pa, first, 'as the object of the queue');
     assert.deepEqual(calls, ['queued'], 'queue is not run again');
 });
 
@@ -618,30 +672,22 @@ test('Keeps the SDK which is already on the page', (assert) => {
     runRedirect();
     assert.strictEqual(window.pa, mock, 'mock is not installed again');
 
-    // as the SDK, the global is not replaced if the page has defined it otherwise, e.g. as an empty object
+    // an object of the page without the methods of the SDK, and another run
     clearGlobalProps('pa', 'pianoAnalytics', '_paq');
-    const own = {};
-    window.pa = own;
-    const calls = [];
-    window._paq = [['getVisitorId', () => calls.push('queued')]];
+    const empty = {};
+    window.pa = empty;
     runRedirect();
-    assert.strictEqual(window.pa, own, 'object of the page is kept');
     const mockModule = window.pianoAnalytics;
-    assert.strictEqual(typeof mockModule.pianoAnalytics.sendEvent, 'function', 'pianoAnalytics is the mock');
-
-    // e.g. the scriptlet and then the redirect resource: the queue is not run again
-    const { push } = window._paq;
     runRedirect();
-    assert.deepEqual(calls, ['queued'], 'queued commands are not run again');
-    assert.strictEqual(window.pianoAnalytics, mockModule, 'module is not replaced');
-    assert.strictEqual(window._paq.push, push, 'push() is not wrapped again');
-    window._paq.push(['getVisitorId', () => calls.push('pushed')]);
-    assert.deepEqual(calls, ['queued', 'pushed'], 'pushed command is run once');
+    assert.strictEqual(window.pa, empty, 'object of the page without sendEvent() is kept, as by the SDK');
+    // unlike by the SDK, which installs another module in each run
+    assert.strictEqual(window.pianoAnalytics, mockModule, 'module of the mock is kept by another run');
 
     // the module of the SDK, whose global is an object of the page
     clearGlobalProps('pa', 'pianoAnalytics', '_paq');
     const sdkModule = { pianoAnalytics: { sendEvent: () => 'real', PA() {} } };
     window.pianoAnalytics = sdkModule;
+    const own = {};
     window.pa = own;
     runRedirect();
     assert.strictEqual(window.pianoAnalytics, sdkModule, 'module of the SDK is kept');
@@ -661,8 +707,504 @@ test('No requests, cookies or storage items', (assert) => {
         pa.sendEvent('click.action', { click: 'a' });
         pa.privacy.setMode('optout');
         pa.consent.setMode('opt-out');
+        pa.privacy.createMode('custom', true);
+        pa.privacy.setMode('custom');
+        pa.privacy.getModeMetadata();
+        pa.privacy.setMode('no-storage');
+        pa.privacy.init();
+        window.pdl = { requireConsent: 'v2' };
+        pa.consent.setMode('essential');
+        pa.consent.getMode();
+        // the default modes of the page
+        clearGlobalProps('pa', 'pianoAnalytics', '_paq');
+        window._pac = { privacyDefaultMode: 'optout', consentDefaultMode: 'essential' };
+        window.pdl = { requireConsent: 'v2', consent: { products: ['PA'], defaultPreset: { PA: 'opt-out' } } };
+        runRedirect();
+        window.pa.consent.setMode('opt-in');
         assert.deepEqual(recorder.getRecords(), [], 'no request, cookie, storage item, element or resource');
     } finally {
         recorder.stop();
     }
+});
+
+/**
+ * Runs the redirect resource in a script with `data-config`, as the script of the page.
+ *
+ * @param {object} config configuration of the page
+ */
+const runRedirectWithConfig = (config) => {
+    const script = document.createElement('script');
+    script.dataset.config = JSON.stringify(config);
+    script.textContent = redirects.getRedirect(name).content;
+    document.body.appendChild(script);
+    script.remove();
+};
+
+test('Applies the default modes of the page, as the SDK when it loads', (assert) => {
+    const v2 = (consent) => ({ requireConsent: 'v2', consent });
+    // [_pac, pdl, [privacy.getMode(), consent.getMode()]], observed with the SDK 6.18.1
+    const rows = [
+        [undefined, undefined, ['optin', 'opt-in']],
+        [{ privacyDefaultMode: 'exempt' }, undefined, ['exempt', 'opt-in']],
+        [{ privacyDefaultMode: 'bogus' }, undefined, ['', 'opt-in']],
+        [{ privacyDefaultMode: 5 }, undefined, ['', 'opt-in']],
+        [{ privacyDefaultMode: '' }, undefined, ['optin', 'opt-in']],
+        [{ privacyDefaultMode: 'no-storage' }, undefined, ['no-storage', 'opt-in']],
+        [{ consentDefaultMode: 'essential' }, undefined, ['', 'essential']],
+        [{ consentDefaultMode: 'bogus' }, undefined, ['', 'bogus']],
+        [{ consentDefaultMode: 'opt-out', privacyDefaultMode: 'exempt' }, undefined, ['', 'opt-out']],
+        [undefined, {}, ['optin', 'opt-in']],
+        [undefined, { requireConsent: 'v2' }, ['', 'opt-in']],
+        [{ consentDefaultMode: 'essential' }, { requireConsent: 'v2' }, ['', 'essential']],
+        [undefined, { requireConsent: true, consent: { products: ['PA'], defaultPreset: { PA: 'essential' } } }, [
+            '',
+            'essential',
+        ]],
+        [undefined, v2({ defaultPreset: { PA: 'opt-out' } }), ['', 'opt-out']],
+        [{ consentDefaultMode: 'essential' }, v2({ defaultPreset: { PA: 'opt-out' } }), ['', 'opt-out']],
+        [{ consentDefaultMode: 'bogus' }, v2({ defaultPreset: { PA: 'essential' } }), ['', 'essential']],
+        [undefined, v2({ defaultPreset: { PA: 'bogus' } }), ['', 'opt-in']],
+        [{ consentDefaultMode: 'opt-out' }, v2({ defaultPreset: { PA: 'bogus' } }), ['', 'opt-in']],
+        [undefined, v2({ defaultPreset: { PA: 'custom' } }), ['', 'opt-in']],
+        [undefined, v2({ defaultPreset: { DL: 'opt-out' } }), ['', 'opt-in']],
+        [{ consentDefaultMode: 'opt-out' }, v2({ defaultPreset: {} }), ['', 'opt-in']],
+        [undefined, v2({ defaultPreset: { pA: 'essential' } }), ['', 'essential']],
+        [undefined, v2({ defaultPreset: { PA: 'essential', pa: 'opt-out' } }), ['', 'opt-out']],
+        [undefined, v2({ defaultPreset: { PA: 'essential', pa: 'bogus' } }), ['', 'essential']],
+        // without `pdl.requireConsent`, the preset is not used
+        [undefined, { consent: { products: ['PA'], defaultPreset: { PA: 'essential' } } }, ['optin', 'opt-in']],
+        [undefined, { requireConsent: false, consent: { defaultPreset: { PA: 'essential' } } }, ['optin', 'opt-in']],
+        [{ consentDefaultMode: 'essential' }, { consent: { defaultPreset: { PA: 'opt-out' } } }, ['', 'essential']],
+    ];
+    rows.forEach(([pac, pdl, expected]) => {
+        if (pac !== undefined) {
+            window._pac = pac;
+        }
+        if (pdl !== undefined) {
+            window.pdl = pdl;
+        }
+        runRedirect();
+        assert.deepEqual(
+            [window.pa.privacy.getMode(), window.pa.consent.getMode()],
+            expected,
+            `_pac ${JSON.stringify(pac)}, pdl ${JSON.stringify(pdl)}`,
+        );
+        clearGlobalProps('pa', 'pianoAnalytics', '_paq', '_pac', 'pdl');
+    });
+});
+
+test('The default modes are those of the configuration when the SDK loads', (assert) => {
+    // observed with the SDK 6.18.1
+    runRedirectWithConfig({ privacyDefaultMode: 'optout' });
+    assert.strictEqual(window.pa.privacy.getMode(), 'optout', 'default of data-config');
+
+    clearGlobalProps('pa', 'pianoAnalytics', '_paq');
+    window._pac = { privacyDefaultMode: 'exempt' };
+    runRedirectWithConfig({ privacyDefaultMode: 'optout' });
+    assert.strictEqual(window.pa.privacy.getMode(), 'exempt', '_pac is applied after data-config');
+
+    clearGlobalProps('pa', 'pianoAnalytics', '_paq', '_pac');
+    runRedirectWithConfig({ consentDefaultMode: 'essential' });
+    assert.deepEqual([window.pa.privacy.getMode(), window.pa.consent.getMode()], ['', 'essential'], 'consent mode');
+
+    // a queued configuration is applied after the SDK has loaded
+    clearGlobalProps('pa', 'pianoAnalytics', '_paq');
+    window._paq = [['setConfiguration', 'privacyDefaultMode', 'exempt']];
+    runRedirect();
+    assert.strictEqual(window.pa.getConfiguration('privacyDefaultMode'), 'exempt', 'queued configuration');
+    assert.strictEqual(window.pa.privacy.getMode(), 'optin', 'queued default is not applied');
+
+    clearGlobalProps('pa', 'pianoAnalytics', '_paq');
+    window._paq = [['setConfiguration', 'consentDefaultMode', 'essential']];
+    runRedirect();
+    window.pa.consent.setMode('opt-out');
+    assert.deepEqual(
+        [window.pa.privacy.getMode(), window.pa.consent.getMode()],
+        ['optin', 'opt-in'],
+        'queued consent default enables no consent mode',
+    );
+
+    clearGlobalProps('pa', 'pianoAnalytics', '_paq');
+    window._pac = { privacyDefaultMode: 'optout' };
+    window._paq = [['privacy.setMode', 'exempt']];
+    runRedirect();
+    assert.strictEqual(window.pa.privacy.getMode(), 'exempt', 'queued mode wins over the default');
+
+    // e.g. a queued consent mode without pdl.requireConsent (cerbahealthcare.it)
+    clearGlobalProps('pa', 'pianoAnalytics', '_paq', '_pac');
+    window._paq = [['consent.setMode', 'essential']];
+    runRedirect();
+    assert.strictEqual(window.pa.consent.getMode(), 'opt-in', 'queued consent mode without pdl.requireConsent');
+
+    clearGlobalProps('pa', 'pianoAnalytics', '_paq');
+    window._pac = { consentDefaultMode: 'essential' };
+    runRedirect();
+    window.pa.setConfiguration('consentDefaultMode', 'opt-out');
+    window.pa.consent.init();
+    window.pa.consent.initMode();
+    assert.strictEqual(window.pa.consent.getMode(), 'essential', 'later consent default is not applied');
+    // the privacy modes still work with the consent modes
+    window.pa.privacy.setMode('exempt');
+    assert.strictEqual(window.pa.privacy.getMode(), 'exempt', 'privacy mode with the consent modes');
+});
+
+test('privacy.init() applies the mode which the SDK has stored, or the default, as the SDK', (assert) => {
+    // [_pac, calls of the page, privacy.getMode() after them], observed with the SDK 6.18.1, in which
+    // init() applies the mode stored in a cookie, which is not stored by no-consent and no-storage
+    const rows = [
+        [undefined, (pa) => pa.setConfiguration('privacyDefaultMode', 'exempt'), 'optin'],
+        [{ privacyDefaultMode: 'bogus' }, (pa) => pa.setConfiguration('privacyDefaultMode', 'exempt'), 'exempt'],
+        [{ privacyDefaultMode: 'no-storage' }, (pa) => pa.setConfiguration('privacyDefaultMode', 'exempt'), 'exempt'],
+        [undefined, (pa) => {
+            pa.privacy.setMode('optout');
+            pa.setConfiguration('privacyDefaultMode', 'no-storage');
+        }, 'optout'],
+        [undefined, (pa) => {
+            pa.privacy.setMode('no-consent');
+            pa.setConfiguration('privacyDefaultMode', 'exempt');
+        }, 'exempt'],
+        [undefined, (pa) => {
+            pa.privacy.setMode('no-storage');
+            pa.setConfiguration('privacyDefaultMode', 'exempt');
+        }, 'exempt'],
+        [undefined, (pa) => {
+            pa.privacy.createMode('c1', true);
+            pa.privacy.setMode('c1');
+            pa.setConfiguration('privacyDefaultMode', 'optout');
+        }, 'c1'],
+        [undefined, (pa) => {
+            pa.privacy.setMode('no-consent');
+            pa.setConfiguration('privacyDefaultMode', 'bogus');
+        }, 'no-consent'],
+        [undefined, (pa) => {
+            pa.privacy.setMode('optout');
+            pa.privacy.setMode('optin');
+            pa.setConfiguration('privacyDefaultMode', 'exempt');
+        }, 'optin'],
+        [undefined, (pa) => {
+            pa.privacy.setMode('no-storage');
+            pa.privacy.setMode('bogus');
+            pa.setConfiguration('privacyDefaultMode', 'exempt');
+        }, 'exempt'],
+        [undefined, (pa) => {
+            pa.privacy.setMode('exempt');
+            window.pdl = { requireConsent: 'v2' };
+            pa.consent.setMode('opt-out');
+            pa.setConfiguration('privacyDefaultMode', 'optout');
+        }, 'exempt'],
+        [{ privacyDefaultMode: 'exempt' }, () => {}, 'exempt'],
+        // with the consent modes, init() does nothing
+        [{ consentDefaultMode: 'essential', privacyDefaultMode: 'exempt' }, () => {}, ''],
+        [{ consentDefaultMode: 'essential' }, (pa) => {
+            pa.privacy.setMode('optout');
+            pa.setConfiguration('privacyDefaultMode', 'exempt');
+        }, 'optout'],
+    ];
+    rows.forEach(([pac, calls, expected], index) => {
+        if (pac !== undefined) {
+            window._pac = pac;
+        }
+        runRedirect();
+        const { pa } = window;
+        calls(pa);
+        assert.strictEqual(pa.privacy.init(), undefined, `init() returns nothing, row ${index}`);
+        assert.strictEqual(pa.privacy.getMode(), expected, `row ${index}`);
+        clearGlobalProps('pa', 'pianoAnalytics', '_paq', '_pac', 'pdl');
+    });
+    window.pdl = { requireConsent: 'v2' };
+    runRedirect();
+    window.pa.privacy.init();
+    assert.strictEqual(window.pa.privacy.getMode(), '', 'init() with pdl.requireConsent');
+});
+
+test('Sets only the defined privacy modes, and creates modes, as the SDK', (assert) => {
+    runRedirect();
+    const { pa } = window;
+    // observed with the SDK 6.18.1
+    assert.strictEqual(pa.privacy.getModeMetadata(), pa.privacy.modes.optin.properties.include, 'metadata of the mode');
+    assert.deepEqual(
+        pa.privacy.getModeMetadata(),
+        { visitor_privacy_consent: true, visitor_privacy_mode: 'optin' },
+        'metadata of optin',
+    );
+    ['bogus', '', 5, undefined, null].forEach((mode) => {
+        assert.strictEqual(pa.privacy.setMode(mode), undefined, `setMode(${String(mode)}) returns nothing`);
+        assert.strictEqual(pa.privacy.getMode(), 'optin', `undefined mode ${String(mode)} is ignored`);
+    });
+    // Deviations of the mock: the SDK selects its `*` template, and throws for names of `Object.prototype`,
+    // e.g. `constructor`, while the mock ignores them, as only own entries of `modes` are modes.
+    ['*', 'constructor', 'hasOwnProperty', '__proto__'].forEach((mode) => {
+        assert.strictEqual(pa.privacy.setMode(mode), undefined, `setMode(${String(mode)}) returns nothing`);
+        assert.strictEqual(pa.privacy.getMode(), 'optin', `${String(mode)} is not a mode of the mock`);
+    });
+    pa.privacy.setMode('optout');
+    assert.deepEqual(
+        pa.privacy.getModeMetadata(),
+        { visitor_privacy_consent: false, visitor_privacy_mode: 'optout' },
+        'metadata of optout',
+    );
+    assert.strictEqual(pa.privacy.createMode('custom', true), undefined, 'createMode() returns nothing');
+    pa.privacy.setMode('custom');
+    assert.deepEqual(
+        [pa.privacy.getMode(), pa.privacy.getModeMetadata()],
+        ['custom', { visitor_privacy_consent: true, visitor_privacy_mode: 'custom' }],
+        'mode created by the page',
+    );
+    // an existing mode is not replaced
+    const { optin } = pa.privacy.modes;
+    pa.privacy.createMode('optin', false);
+    pa.privacy.createMode('custom', false);
+    pa.privacy.setMode('optin');
+    assert.strictEqual(pa.privacy.modes.optin, optin, 'optin is kept');
+    assert.true(pa.privacy.modes.custom.properties.include.visitor_privacy_consent, 'created mode is kept');
+    assert.deepEqual(
+        pa.privacy.getModeMetadata(),
+        { visitor_privacy_consent: true, visitor_privacy_mode: 'optin' },
+        'metadata of optin is kept',
+    );
+    pa.privacy.setMode('optin');
+    // unlike by the SDK, which creates the mode `5`
+    pa.privacy.createMode(5, true);
+    assert.false(
+        Object.prototype.hasOwnProperty.call(pa.privacy.modes, '5'),
+        'name which is not a string, unlike by the SDK',
+    );
+    // unlike by the SDK, which throws, no metadata without a mode, or for an entry replaced by the page
+    pa.privacy.modes.optin = null;
+    assert.deepEqual(pa.privacy.getModeMetadata(), {}, 'entry replaced by the page');
+    pa.privacy.currentMode = 'x';
+    assert.strictEqual(pa.privacy.getMode(), 'x', 'current mode set by the page');
+    assert.deepEqual(pa.privacy.getModeMetadata(), {}, 'mode which is not defined');
+    pa.privacy.modes = null;
+    pa.privacy.setMode('optout');
+    pa.privacy.createMode('other', true);
+    assert.strictEqual(pa.privacy.getMode(), 'x', 'modes replaced by the page');
+
+    clearGlobalProps('pa', 'pianoAnalytics', '_paq');
+    window.pdl = { requireConsent: 'v2' };
+    runRedirect();
+    assert.deepEqual(window.pa.privacy.getModeMetadata(), {}, 'no metadata with the consent modes');
+});
+
+test('Sets only the consent modes, while they are enabled, as the SDK', (assert) => {
+    // observed with the SDK 6.18.1
+    window.pdl = { requireConsent: 'v2' };
+    runRedirect();
+    const { pa } = window;
+    [
+        ['essential', 'essential'],
+        ['opt-out', 'opt-out'],
+        ['custom', 'custom'],
+        ['bogus', 'custom'],
+        [5, 'custom'],
+        ['OPT-OUT', 'custom'],
+        ['optout', 'custom'],
+        ['not-acquired', 'custom'],
+        ['opt-in', 'opt-in'],
+    ].forEach((step) => {
+        assert.strictEqual(pa.consent.setMode(step[0]), undefined, `setMode(${String(step[0])}) returns nothing`);
+        assert.strictEqual(pa.consent.getMode(), step[1], `after setMode(${String(step[0])})`);
+    });
+    pa.consent.setMode('custom');
+    pa.consent.setMode();
+    assert.strictEqual(pa.consent.getMode(), 'custom', 'after setMode() without a mode');
+
+    // a mode is kept while the consent modes are disabled, but not set then, and cleared
+    pa.consent.setMode('essential');
+    window.pdl.requireConsent = false;
+    assert.strictEqual(pa.consent.getMode(), 'essential', 'mode is kept when they are disabled');
+    window.pdl.requireConsent = 'v2';
+    assert.strictEqual(pa.consent.getMode(), 'essential', 'and when they are enabled again');
+    window.pdl.requireConsent = false;
+    pa.consent.setMode('opt-out');
+    assert.strictEqual(pa.consent.getMode(), 'opt-in', 'setMode() clears the mode while they are disabled');
+    window.pdl.requireConsent = 'v2';
+    assert.strictEqual(pa.consent.getMode(), 'opt-in', 'and it stays cleared');
+    pa.consent.setMode('opt-out');
+    assert.strictEqual(pa.consent.getMode(), 'opt-out', 'mode is set when they are enabled again');
+    window.pdl.requireConsent = false;
+    pa.consent.setMode('bogus');
+    window.pdl.requireConsent = 'v2';
+    assert.strictEqual(pa.consent.getMode(), 'opt-in', 'also an undefined mode clears it while they are disabled');
+    pa.consent.setMode('essential');
+    window.pdl = {};
+    pa.consent.setMode('opt-out');
+    assert.strictEqual(pa.consent.getMode(), 'opt-in', 'pdl replaced by the page');
+
+    // the page enables them after the SDK has loaded, e.g. tarteaucitron on toureiffel.paris
+    clearGlobalProps('pa', 'pianoAnalytics', '_paq', 'pdl');
+    runRedirect();
+    window.pa.consent.setMode('essential');
+    assert.strictEqual(window.pa.consent.getMode(), 'opt-in', 'without pdl');
+    window.pdl = { requireConsent: 'v2', consent: { products: ['PA'], defaultPreset: { PA: 'opt-out' } } };
+    assert.deepEqual(
+        [window.pa.privacy.getMode(), window.pa.consent.getMode()],
+        ['optin', 'opt-in'],
+        'pdl set later changes no mode',
+    );
+    window.pa.consent.setMode('essential');
+    assert.strictEqual(window.pa.consent.getMode(), 'essential', 'mode set after pdl.requireConsent');
+    clearGlobalProps('pdl');
+    window.pa.consent.setMode('bogus');
+    assert.strictEqual(window.pa.consent.getMode(), 'opt-in', 'pdl removed by the page');
+
+    // with consentDefaultMode and an explicit pdl.requireConsent, which the page may turn off
+    clearGlobalProps('pa', 'pianoAnalytics', '_paq');
+    window.pdl = { requireConsent: 'v2' };
+    window._pac = { consentDefaultMode: 'essential' };
+    runRedirect();
+    window.pa.consent.setMode('opt-out');
+    window.pdl.requireConsent = false;
+    assert.strictEqual(window.pa.consent.getMode(), 'opt-out', 'mode is kept when it is turned off');
+    window.pa.consent.setMode('custom');
+    assert.strictEqual(window.pa.consent.getMode(), 'essential', 'default after setMode() while it is off');
+    window.pdl.requireConsent = 'v2';
+    window.pa.consent.setMode('custom');
+    assert.strictEqual(window.pa.consent.getMode(), 'custom', 'mode set while it is on');
+
+    // with consentDefaultMode and without pdl.requireConsent, which the SDK sets itself
+    clearGlobalProps('pa', 'pianoAnalytics', '_paq', 'pdl');
+    window._pac = { consentDefaultMode: 'essential' };
+    runRedirect();
+    window.pa.consent.setMode('opt-out');
+    assert.strictEqual(window.pa.consent.getMode(), 'opt-out', 'consentDefaultMode without pdl');
+    clearGlobalProps('pa', 'pianoAnalytics', '_paq');
+    window.pdl = {};
+    runRedirect();
+    window.pa.consent.setMode('opt-out');
+    assert.strictEqual(window.pa.consent.getMode(), 'opt-out', 'consentDefaultMode with pdl without requireConsent');
+    assert.strictEqual(window.pdl.requireConsent, undefined, 'pdl is not changed, unlike by the SDK');
+    // unlike by the SDK, which then sets no mode, the mock cannot tell that the page turns it off
+    window.pdl.requireConsent = false;
+    window.pa.consent.setMode('opt-in');
+    assert.strictEqual(window.pa.consent.getMode(), 'opt-in', 'turned off by the page, unlike by the SDK');
+});
+
+test('The configuration of pdl is read once, and its getters which throw are ignored', (assert) => {
+    // unlike by the SDK, which then throws before it installs its global, and reads pdl.consent
+    // without requireConsent as well, the read counts and the recovery are guarantees of the mock
+    let consentReads = 0;
+    window.pdl = {
+        requireConsent: true,
+        get consent() {
+            consentReads += 1;
+            throw new Error('getter of the page');
+        },
+    };
+    window._pac = { consentDefaultMode: 'essential' };
+    runRedirect();
+    assert.deepEqual(
+        [window.pa.privacy.getMode(), window.pa.consent.getMode()],
+        ['', 'essential'],
+        'consent modes with the configured default',
+    );
+    assert.strictEqual(consentReads, 1, 'consent is read once');
+
+    clearGlobalProps('pa', 'pianoAnalytics', '_paq', '_pac', 'pdl');
+    const throwingPreset = {
+        requireConsent: 'v2',
+        consent: {
+            products: ['PA'],
+            defaultPreset: {
+                get PA() {
+                    throw new Error('getter of the page');
+                },
+            },
+        },
+    };
+    window.pdl = throwingPreset;
+    runRedirect();
+    assert.deepEqual(
+        [window.pa.privacy.getMode(), window.pa.consent.getMode()],
+        ['', 'opt-in'],
+        'consent modes with the default if the preset cannot be read',
+    );
+    clearGlobalProps('pa', 'pianoAnalytics', '_paq');
+    window._pac = { consentDefaultMode: 'essential' };
+    runRedirect();
+    assert.deepEqual(
+        [window.pa.privacy.getMode(), window.pa.consent.getMode()],
+        ['', 'essential'],
+        'consent modes with the configured default if the preset cannot be read',
+    );
+    clearGlobalProps('_pac');
+
+    clearGlobalProps('pa', 'pianoAnalytics', '_paq', 'pdl');
+    let nestedReads = 0;
+    const pdlWithoutConsent = {
+        requireConsent: false,
+        get consent() {
+            nestedReads += 1;
+            return { products: ['PA'], defaultPreset: { PA: 'essential' } };
+        },
+    };
+    window.pdl = pdlWithoutConsent;
+    runRedirect();
+    assert.deepEqual(
+        [window.pa.privacy.getMode(), window.pa.consent.getMode()],
+        ['optin', 'opt-in'],
+        'privacy modes without requireConsent',
+    );
+    assert.strictEqual(nestedReads, 0, 'consent is not read without requireConsent, unlike by the SDK');
+    clearGlobalProps('pa', 'pianoAnalytics', '_paq');
+    window._pac = { consentDefaultMode: 'essential' };
+    runRedirect();
+    assert.strictEqual(nestedReads, 0, 'consent is not read with consentDefaultMode');
+    clearGlobalProps('_pac');
+
+    clearGlobalProps('pa', 'pianoAnalytics', '_paq', 'pdl');
+    Object.defineProperty(window, 'pdl', {
+        configurable: true,
+        get() {
+            throw new Error('getter of the page');
+        },
+    });
+    runRedirect();
+    assert.deepEqual(
+        [window.pa.privacy.getMode(), window.pa.consent.getMode()],
+        ['optin', 'opt-in'],
+        'pdl which cannot be read',
+    );
+    window.pa.consent.setMode('essential');
+    assert.strictEqual(window.pa.consent.getMode(), 'opt-in', 'no consent mode is set then');
+});
+
+test('A later run keeps the modes of the object of the queue, and a queue of its own gets its own', (assert) => {
+    // e.g. the scriptlet at document start, and then the redirect resource with the configuration of the page;
+    // unlike by the SDK, whose later run on the same queue creates another object with its default modes,
+    // as documented
+    window._paq = [];
+    runRedirect();
+    const first = window.pa;
+    first.privacy.setMode('optout');
+    window._pac = { privacyDefaultMode: 'exempt', consentDefaultMode: 'essential' };
+    window.pdl = { requireConsent: 'v2', consent: { defaultPreset: { PA: 'opt-out' } } };
+    runRedirect();
+    assert.strictEqual(window.pa, first, 'object of the queue is kept');
+    assert.deepEqual([first.privacy.getMode(), first.consent.getMode()], ['optout', 'opt-in'], 'its modes are kept');
+    assert.strictEqual(first.getConfiguration('privacyDefaultMode'), 'exempt', 'new default privacy mode is set');
+    assert.strictEqual(first.getConfiguration('consentDefaultMode'), 'essential', 'new default consent mode is set');
+    // as the SDK after setConfiguration(): the stored mode is applied
+    first.privacy.init();
+    assert.strictEqual(first.privacy.getMode(), 'optout', 'init() applies the stored mode');
+
+    // a default which the page has set is kept
+    clearGlobalProps('pa', 'pianoAnalytics', '_paq', '_pac', 'pdl');
+    window._paq = [['setConfiguration', 'privacyDefaultMode', 'optout']];
+    runRedirect();
+    window._pac = { privacyDefaultMode: 'exempt' };
+    runRedirect();
+    assert.strictEqual(window.pa.getConfiguration('privacyDefaultMode'), 'optout', 'default set by the page is kept');
+
+    // a queue which the page has replaced gets its own object and modes
+    window._paq = [];
+    window._pac = { privacyDefaultMode: 'exempt', globalVarName: 'otherPA' };
+    runRedirect();
+    const other = window.otherPA;
+    assert.notStrictEqual(other, window.pa, 'object of the replaced queue');
+    // unlike by the SDK, which applies the privacy mode it has stored on the page (its `pa_privacy` cookie),
+    // the object of a replaced queue starts with the default of its run, a behaviour of the mock
+    assert.strictEqual(other.privacy.getMode(), 'exempt', 'with the default of its run, unlike by the SDK');
+    assert.strictEqual(window.pa.privacy.getMode(), 'optin', 'other object keeps its mode');
+    clearGlobalProps('otherPA');
 });

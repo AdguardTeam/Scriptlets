@@ -29,12 +29,39 @@ import { type Source } from '../scriptlets';
  *   empty values, i.e. `null`, `undefined` and an empty string, or `null` for an unknown name,
  * - `getVisitorId()` returns the id set by `setVisitorId()`, or `null`, and calls its callback with it,
  * - `getUser()` calls its callback with `null`, and `deleteUser()` calls its callback,
- * - `privacy` and `consent` keep the mode set by `setMode()`, `optin` or `opt-in` by default,
+ * - `privacy` and `consent` keep the mode set by `setMode()`, which sets only a defined mode,
  *   and allow all events, properties and storage keys,
  * - `avInsights.Media` creates media objects whose methods do nothing,
  * - the commands queued in `_paq`, or in the queue named by `queueVarName`,
  *   e.g. `['sendEvent', 'page.display', {}]`, are run, also the ones which they push, and the ones pushed later
  *   are run at once.
+ *
+ * As by the SDK when it loads, the default modes are those of the configuration and of `window.pdl` of the page
+ * when the resource runs, and a later `setConfiguration()` does not change them:
+ * - with `pdl.requireConsent` or `consentDefaultMode`, the consent modes of Piano are used, so `privacy.getMode()`
+ *   returns an empty string until the page sets a privacy mode, and the consent mode is the one of the product `PA`
+ *   in `pdl.consent.defaultPreset` with `pdl.requireConsent`, or `opt-in` if it is not a mode of a preset,
+ *   otherwise `consentDefaultMode`, or `opt-in`,
+ * - otherwise the privacy modes of AT Internet are used: the privacy mode is `privacyDefaultMode`, `optin`
+ *   by default, or none if it is not a defined mode, and `privacy.init()` passes the last stored mode
+ *   to `setMode()` if it is still defined, otherwise the configured default, while setting `no-consent`
+ *   or `no-storage`, which the SDK does not store, clears the stored mode,
+ * - `consent.setMode()` sets one of the modes `opt-in`, `essential`, `opt-out` and `custom` only while
+ *   `pdl.requireConsent` of the page is set, or with `consentDefaultMode` without it, as the SDK sets it then,
+ *   and clears the mode otherwise, so that `consent.getMode()` returns the default,
+ * - `privacy.modes` has the modes of the SDK, i.e. `optin`, `optout`, `no-consent`, `no-storage` and `exempt`,
+ *   and the ones created by `createMode()`, each with the values which `getModeMetadata()` returns in it.
+ *
+ * Unlike by the SDK, the mode which the SDK has stored on a previous page, e.g. in the `pa_privacy` cookie, is not
+ * read, the stored mode, which is kept only in memory, never expires, as `storageLifetimePrivacy` is not used,
+ * and the commands in `privacy` of `_pac` are not run, so a mode which they create cannot be the default.
+ * `createMode()` does not copy the values which the page has added to `exempt`. `pdl.consent.products` is not read,
+ * so `PA` always takes part in the consent.
+ * Whether the consent modes are used, and the preset, are read from `pdl` only when the resource runs,
+ * and `consent.initMode()` does nothing, so e.g. a preset set later is not used, while only `pdl.requireConsent`
+ * is read again when a consent mode is set. `pdl` is not changed, so with `consentDefaultMode` and without
+ * `pdl.requireConsent`, `consent.setMode()` sets the mode also if the page turns `pdl.requireConsent` off later.
+ * `getModeMetadata()` returns an empty object without a mode, where the SDK throws.
  *
  * If the SDK is already on the page, e.g. as the real one is loaded, nothing is changed. An object of the page,
  * e.g. `pa` defined by the page, is neither replaced nor used: as by the SDK, the commands of the queue
@@ -42,7 +69,8 @@ import { type Source } from '../scriptlets';
  * If the resource has already run, e.g. the scriptlet before the redirect resource, a queue which it has
  * already taken is not run again: the object which has taken it is used for the global of this run,
  * e.g. of another name in `data-config`, and the values which it already has are kept, so, unlike by the SDK,
- * the global of this run has the values of the earlier one, e.g. its `site`. Unlike the SDK, which runs
+ * the global of this run has the values of the earlier one, e.g. its `site`, and its modes, so the default modes
+ * of this run are not applied, also if it enables the consent modes. Unlike the SDK, which runs
  * the whole queue again, this run runs no command of it, and does not wrap again a `push()` of the page
  * which has replaced the one of the earlier run, so a command which the page adds to it without the `push()`
  * of the earlier run, e.g. by its own `push()` or at an index, is not run.
@@ -96,6 +124,22 @@ export function PianoAnalytics(source: Source) {
         if (typeof name === 'string' && !isEmpty(value)) {
             configuration[name] = value;
         }
+    };
+
+    /**
+     * Returns a value of the configuration, as `getConfiguration()` of the SDK: `null` for an unknown name,
+     * and `optin` for `privacyDefaultMode` which is not set, as in the default configuration of the SDK.
+     * The default is not set in the configuration, so that a later run can tell it from a value of the page.
+     *
+     * @param name Name of the value.
+     * @returns Value.
+     */
+    const getConfigurationValue = (name: unknown) => {
+        const value = typeof name === 'string' ? configuration[name] : undefined;
+        if (value !== undefined) {
+            return value;
+        }
+        return name === 'privacyDefaultMode' ? 'optin' : null;
     };
 
     /**
@@ -170,11 +214,7 @@ export function PianoAnalytics(source: Source) {
                 });
             }
         };
-        // as the SDK, `null` for an unknown name
-        pa.getConfiguration = (name: unknown) => {
-            const value = typeof name === 'string' ? configuration[name] : undefined;
-            return value === undefined ? null : value;
-        };
+        pa.getConfiguration = getConfigurationValue;
         pa.sendEvent = noopFunc;
         pa.sendEvents = noopFunc;
         pa.setProperty = noopFunc;
@@ -208,21 +248,164 @@ export function PianoAnalytics(source: Source) {
             event: noopFunc,
         });
 
+        // As the SDK when it loads, `window.pdl` of the page, i.e. the Piano data layer, decides whether the consent
+        // modes of Piano are used instead of the privacy modes of AT Internet, with `consentDefaultMode`
+        // of the configuration, which only has `data-config` and `_pac` yet. The regime and the preset are read once,
+        // here, each value once, as it may have getters of the page, while `pdl.requireConsent` is read again when
+        // a consent mode is set. It is not changed, while the SDK writes it.
+        let pdl: any;
+        let requiresConsent = false;
+        try {
+            pdl = w.pdl;
+            requiresConsent = !!pdl && !!pdl.requireConsent;
+        } catch (e) {
+            // a getter of the page which throws, i.e. no `pdl`
+        }
+        const consentDefaultMode = configuration.consentDefaultMode;
+        const isLegacyPrivacy = !requiresConsent && !consentDefaultMode;
+        // as the SDK, the default of the consent mode is captured once
+        const consentDefault = consentDefaultMode || 'opt-in';
+        // With `consentDefaultMode` and without `pdl.requireConsent`, the SDK sets `pdl.requireConsent` itself.
+        // The mock does not write `pdl`, so the consent modes stay enabled then, also if the page turns
+        // `pdl.requireConsent` off later, unlike by the SDK.
+        const isConsentPinned = !requiresConsent && !!consentDefaultMode;
+        // As the SDK, with `pdl.requireConsent`, the mode of the product `PA` in `pdl.consent.defaultPreset`
+        // is the initial consent mode, `opt-in` if it is not one of the modes of a preset. Unlike by the SDK,
+        // it is not read again, e.g. if the page replaces `pdl.consent`.
+        let hasPreset = false;
+        let presetMode: string | null = null;
+        if (requiresConsent) {
+            try {
+                const consentOptions = pdl.consent;
+                if (consentOptions) {
+                    const preset = consentOptions.defaultPreset;
+                    if (preset) {
+                        // as the SDK, the name of the product in any case, and the last valid mode
+                        Object.keys(preset).forEach((product) => {
+                            if (product.toLowerCase() === 'pa') {
+                                const mode = preset[product];
+                                if (mode === 'opt-in' || mode === 'essential' || mode === 'opt-out') {
+                                    presetMode = mode;
+                                }
+                            }
+                        });
+                        // only a preset which could be read, so the default is used otherwise
+                        hasPreset = true;
+                    }
+                }
+            } catch (e) {
+                // a getter of the page which throws: the consent modes with the values read
+            }
+        }
+
+        /**
+         * Creates a privacy mode of the SDK, with only the values which it adds to the events.
+         * Its events, properties and storage keys are not listed, as all of them are allowed.
+         *
+         * @param name Name of the mode.
+         * @param consent Consent of the visitor in the mode.
+         * @returns Privacy mode.
+         */
+        const createPrivacyMode = (name: string, consent: unknown) => ({
+            name,
+            properties: {
+                include: {
+                    visitor_privacy_consent: consent,
+                    visitor_privacy_mode: name,
+                },
+            },
+        });
+
         // `privacy` of the SDK, i.e. the privacy modes of AT Internet
         const privacy: AnyRecord = {
             currentMode: '',
-            modes: {},
+            // the modes of the SDK, without its `*` template
+            modes: {
+                optin: createPrivacyMode('optin', true),
+                optout: createPrivacyMode('optout', false),
+                'no-consent': createPrivacyMode('no-consent', false),
+                'no-storage': createPrivacyMode('no-storage', false),
+                exempt: createPrivacyMode('exempt', false),
+            },
+        };
+
+        // As the SDK, which keeps the mode in the `pa_privacy` cookie when the mode allows it, i.e. in all modes
+        // except `no-consent` and `no-storage`, which delete it; `privacy.init()` applies it again.
+        // The mock does not read the cookie, as it stores nothing, so the mode of the previous page is not kept.
+        let storedPrivacyMode: string | null = null;
+
+        /**
+         * Checks whether a privacy mode is defined, as an own entry of `privacy.modes`,
+         * so that e.g. `constructor` or the `*` template of the SDK is not a mode.
+         *
+         * @param mode Name of the mode.
+         * @returns `true` if it is defined.
+         */
+        const isPrivacyMode = (mode: unknown): mode is string => {
+            try {
+                const modes = privacy.modes;
+                return typeof mode === 'string' && hasOwn(modes, mode) && !!modes[mode];
+            } catch (e) {
+                // e.g. modes replaced by the page with `null`
+                return false;
+            }
+        };
+
+        /**
+         * Sets the privacy mode, as `setMode()` of the SDK: a mode which is not defined is ignored.
+         *
+         * @param mode Name of the mode.
+         */
+        const setPrivacyMode = (mode: unknown) => {
+            if (mode !== privacy.currentMode && isPrivacyMode(mode)) {
+                privacy.currentMode = mode;
+                if (mode === 'no-consent' || mode === 'no-storage') {
+                    storedPrivacyMode = null;
+                } else {
+                    storedPrivacyMode = mode;
+                }
+            }
+        };
+
+        Object.assign(privacy, {
             include: createPrivacyRules(),
             exclude: createPrivacyRules(),
-            init: noopFunc,
-            createMode: noopFunc,
-            setMode(mode: unknown) {
-                if (typeof mode === 'string') {
-                    privacy.currentMode = mode;
+            // As the SDK, only with the privacy modes, the stored mode if it is defined, or the default mode
+            // of the configuration then. Unlike by the SDK, `privacy` of `_pac` is not run.
+            init: () => {
+                if (isLegacyPrivacy) {
+                    setPrivacyMode(isPrivacyMode(storedPrivacyMode)
+                        ? storedPrivacyMode
+                        : getConfigurationValue('privacyDefaultMode'));
                 }
             },
-            getMode: () => privacy.currentMode || 'optin',
-            getModeMetadata: noopObject,
+            createMode: (name: unknown, consent: unknown) => {
+                try {
+                    // as the SDK, an existing mode is not replaced; unlike by it, the name must be a string
+                    if (typeof name !== 'string' || privacy.modes[name]) {
+                        return;
+                    }
+                    privacy.modes[name] = createPrivacyMode(name, consent);
+                } catch (e) {
+                    // e.g. modes replaced by the page with `null`
+                }
+            },
+            setMode: (mode: unknown) => {
+                setPrivacyMode(mode);
+            },
+            getMode: () => privacy.currentMode,
+            // the values of the current mode which the SDK adds to the events; unlike by the SDK,
+            // which throws without a mode, an empty object then
+            getModeMetadata: () => {
+                try {
+                    const mode = privacy.currentMode;
+                    const include = isPrivacyMode(mode) ? privacy.modes[mode].properties.include : null;
+                    return isObject(include) ? include : {};
+                } catch (e) {
+                    // e.g. an entry replaced by the page
+                    return {};
+                }
+            },
             isEventAllowed: trueFunc,
             isPropAllowed: trueFunc,
             isKeyAllowed: trueFunc,
@@ -232,20 +415,52 @@ export function PianoAnalytics(source: Source) {
             setItem: (key: unknown, value: unknown, expiration: unknown, callback: unknown) => {
                 runProtected(callback, []);
             },
-        };
+        });
         pa.privacy = privacy;
 
+        // as the SDK when it loads, the default privacy mode, only with the privacy modes, and no mode otherwise
+        if (isLegacyPrivacy) {
+            setPrivacyMode(getConfigurationValue('privacyDefaultMode'));
+        }
+
+        // As the SDK, the consent mode of the data layer of the page, which keeps it only while the consent modes
+        // are enabled, i.e. while `pdl.requireConsent` is set, which is read when the mode is set.
+        // The initial mode is the one of the preset, with the consent modes.
+        let consentMode: string | null = hasPreset ? presetMode || 'opt-in' : null;
+
+        /**
+         * Checks whether the consent modes are enabled, as the data layer of the SDK does when the mode is set.
+         *
+         * @returns `true` if they are.
+         */
+        const isConsentEnabled = () => {
+            if (isConsentPinned) {
+                return true;
+            }
+            try {
+                const currentPdl = w.pdl;
+                return !!currentPdl && !!currentPdl.requireConsent;
+            } catch (e) {
+                // a getter of the page which throws, i.e. no `pdl`
+                return false;
+            }
+        };
+
         // `consent` of the SDK, i.e. the consent modes of Piano
-        let consentMode = '';
         pa.consent = {
             init: noopFunc,
+            // unlike the SDK, which reads `pdl` again if it is called, only when the resource runs
             initMode: noopFunc,
-            setMode(mode: unknown) {
-                if (typeof mode === 'string') {
+            setMode: (mode: unknown) => {
+                // as the data layer of the SDK, no mode is kept while the consent modes are disabled,
+                // and only the modes of consent are set
+                if (!isConsentEnabled()) {
+                    consentMode = null;
+                } else if (mode === 'opt-in' || mode === 'essential' || mode === 'opt-out' || mode === 'custom') {
                     consentMode = mode;
                 }
             },
-            getMode: () => consentMode || 'opt-in',
+            getMode: () => consentMode || consentDefault,
             setPresets: noopFunc,
             setCustomModeMetadata: noopFunc,
             setAllPurposes: noopFunc,
@@ -325,12 +540,15 @@ export function PianoAnalytics(source: Source) {
     const pageQueue = w[queueName];
     const queue: any = Array.isArray(pageQueue) ? pageQueue : [];
 
-    const taken = hasOwn(queue, QUEUE_RECORD_KEY) ? queue[QUEUE_RECORD_KEY].pa : null;
+    const record = hasOwn(queue, QUEUE_RECORD_KEY) ? queue[QUEUE_RECORD_KEY] : null;
+    const taken = record ? record.pa : null;
     if (taken) {
         // values which its object already has, e.g. set by a command of the queue, are kept,
-        // so only new values of this run are set
+        // so only new values of this run are set, also a default privacy mode, which `getConfiguration()`
+        // returns without a value; the modes of the object are kept, as by a later `setConfiguration()`
+        const takenConfiguration = isObject(record.configuration) ? record.configuration : {};
         Object.keys(startConfiguration).forEach((name) => {
-            if (taken.getConfiguration(name) === null) {
+            if (takenConfiguration[name] === undefined) {
                 taken.setConfiguration(name, startConfiguration[name]);
             }
         });
@@ -344,7 +562,7 @@ export function PianoAnalytics(source: Source) {
 
     const instance = createInstance();
     try {
-        Object.defineProperty(queue, QUEUE_RECORD_KEY, { value: { pa: instance } });
+        Object.defineProperty(queue, QUEUE_RECORD_KEY, { value: { pa: instance, configuration } });
     } catch (e) {
         // e.g. a frozen queue, whose commands are run anyway, but again by another run, as by the SDK
     }
