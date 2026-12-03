@@ -40,8 +40,9 @@ import { type Source } from '../scriptlets';
  * when the resource runs, and a later `setConfiguration()` does not change them:
  * - with `pdl.requireConsent` or `consentDefaultMode`, the consent modes of Piano are used, so `privacy.getMode()`
  *   returns an empty string until the page sets a privacy mode, and the consent mode is the one of the product `PA`
- *   in `pdl.consent.defaultPreset` with `pdl.requireConsent`, or `opt-in` if it is not a mode of a preset,
- *   otherwise `consentDefaultMode`, or `opt-in`,
+ *   in `pdl.consent.defaultPreset` when `pdl.requireConsent` and a preset are set, `opt-in` if the mode of `PA`
+ *   in that preset is not `opt-in`, `essential` or `opt-out`, and otherwise `consentDefaultMode`, or `opt-in`
+ *   if it is not set,
  * - otherwise the privacy modes of AT Internet are used: the privacy mode is `privacyDefaultMode`, `optin`
  *   by default, or none if it is not a defined mode, and `privacy.init()` passes the last stored mode
  *   to `setMode()` if it is still defined, otherwise the configured default, while setting `no-consent`
