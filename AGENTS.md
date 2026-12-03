@@ -664,11 +664,12 @@ Project-specific rules:
     ones registered with a mocked API or queued in a command queue of the mocked
     library, SHOULD call them with the `runProtected()` helper, instead of a
     local copy of it or a `try`/`catch` at each call site, and list it in
-    `injections`. If the library calls a callback with a receiver, e.g. a method
-    of a tracker of the page, a `[receiver, callback]` pair or a handler with
-    `this === undefined`, the receiver is passed as the third argument, which
-    is passed to the callback as it is, also `undefined`. If the library calls
-    a callback directly, not by its `apply()`, e.g. `handler(event)` or
+    `injections`. If the library calls a callback by its `apply()` with a
+    receiver, e.g. the receiver of a `[receiver, callback]` pair or the optional
+    context of a listener of `optIn.on()` of the Visitor API, the receiver is
+    passed as the third argument, which is passed to the callback as it is, also
+    `undefined`, e.g. a context which the page has not given. If the library
+    calls a callback directly, not by its `apply()`, e.g. `handler(event)` or
     `code.finish()`, the resource SHOULD call it in the same way in an arrow
     function passed to the helper, e.g. `runProtected(() => code.finish(), [])`,
     or MAY call it so in a `try` at the call site, with a comment, e.g. the
