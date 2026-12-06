@@ -39,6 +39,25 @@ const runRedirect = () => {
     evalWrapper(redirects.getRedirect(name).content);
 };
 
+/**
+ * Gives a function of the page an own `apply`, which records each read in `reads`
+ * and returns the native `apply()`, so a call by it still works.
+ *
+ * @param {Function} fn Function of the page.
+ * @param {string[]} reads Reads of `apply`, by the name of the function.
+ * @returns {Function} The function.
+ */
+const recordApplyReads = (fn, reads) => {
+    Object.defineProperty(fn, 'apply', {
+        configurable: true,
+        get() {
+            reads.push(fn.name);
+            return Function.prototype.apply;
+        },
+    });
+    return fn;
+};
+
 test('Installs the globals of AppMeasurement, not the tracker s', (assert) => {
     runRedirect();
     assert.strictEqual(typeof window.AppMeasurement, 'function', 'AppMeasurement');
@@ -160,17 +179,35 @@ test('loadModule() and onLoad, as the real one', (assert) => {
         this.custom = true;
     };
     const s = window.s_gi('rsid');
+    // the library calls both callbacks directly, as `n(t,a)`, when it runs them at once: not by their own `apply()`,
+    // and without a receiver; only while the page is prerendered, it runs them later, by their own `apply()`
+    // with the tracker, which the mock does not do
+    const applyReads = [];
     const loaded = [];
-    s.loadModule('Test', (tracker, mod) => loaded.push([tracker, mod]));
+    s.loadModule('Test', recordApplyReads(function onLoadArgument(tracker, mod) {
+        loaded.push([this, tracker, mod]);
+    }, applyReads));
     assert.strictEqual(created[0], s, 'module constructor of the page gets the instance');
     assert.ok(s.Test.custom, 'module stored on the instance');
-    assert.deepEqual(loaded, [[s, s.Test]], 'onLoad argument called at once');
+    assert.deepEqual(loaded, [[undefined, s, s.Test]], 'onLoad argument called at once, without a receiver');
     s.loadModule('Test');
     assert.strictEqual(created.length, 1, 'loaded once');
 
     const assigned = [];
-    s.ActivityMap.onLoad = (tracker, mod) => assigned.push([tracker, mod]);
-    assert.deepEqual(assigned, [[s, s.ActivityMap]], 'onLoad setter called at once');
+    s.ActivityMap.onLoad = recordApplyReads(function onLoadAssigned(tracker, mod) {
+        assigned.push([this, tracker, mod]);
+    }, applyReads);
+    assert.deepEqual(assigned, [[undefined, s, s.ActivityMap]], 'onLoad setter called at once, without a receiver');
+    assert.deepEqual(applyReads, [], 'own apply() of the callbacks not used');
+
+    s.loadModule('Test', () => {
+        throw new Error('error of the page');
+    });
+    s.ActivityMap.onLoad = () => {
+        throw new Error('error of the page');
+    };
+    s.ActivityMap.onLoad = 'not a function';
+    assert.strictEqual(s.ActivityMap.onLoad, 'not a function', 'errors of the callbacks and non-functions ignored');
 
     window.AppMeasurement_Module_Broken = () => {
         throw new Error('needs the real library');
@@ -249,6 +286,10 @@ test('s_gi() and s_pgicq() call the methods of a tracker of the page as methods,
             calls.push(['setTagContainer', this === tracker, name]);
         },
     };
+    // the library calls them directly, as `t.setAccount(e)`, not by their own `apply()`
+    const applyReads = [];
+    recordApplyReads(tracker.setAccount, applyReads);
+    recordApplyReads(tracker.setTagContainer, applyReads);
     window.s_c_il = [tracker];
     window.s_c_in = 1;
     window.s_giq = [{ oun: 'rsid', un: 'rsid,rollup', tagContainerName: 'tc' }];
@@ -260,11 +301,45 @@ test('s_gi() and s_pgicq() call the methods of a tracker of the page as methods,
     ], 'queue of the legacy H code');
     assert.strictEqual(window.s_gi('rsid,rollup'), tracker, 's_gi() returns the tracker');
     assert.deepEqual(calls[3], ['setAccount', true, 'rsid,rollup'], 'with the tracker as the receiver');
+    assert.deepEqual(applyReads, [], 'own apply() of the methods not used');
 
     tracker.setAccount = () => {
         throw new Error('error of the page');
     };
     assert.strictEqual(window.s_gi('rsid,rollup'), tracker, 'error of the tracker is caught');
+});
+
+test('s_gi() and s_pgicq() catch an error of reading a method of a tracker of the page', (assert) => {
+    const tracker = { _c: 's_c', account: 'rsid' };
+    ['setAccount', 'setTagContainer'].forEach((method) => {
+        Object.defineProperty(tracker, method, {
+            get() {
+                throw new Error('error of the page');
+            },
+        });
+    });
+    window.s_c_il = [tracker];
+    window.s_c_in = 1;
+    window.s_giq = [{ oun: 'rsid', un: 'rsid,rollup', tagContainerName: 'tc' }];
+    runRedirect();
+    assert.strictEqual(window.s_giq, 0, 'queue of the legacy H code completed');
+    assert.strictEqual(window.s_gi('rsid'), tracker, 's_gi() returns the tracker');
+});
+
+test('s_gi() and s_pgicq() ignore a tracker without the methods', (assert) => {
+    window.s_c_il = [{ _c: 's_c', account: 'rsid', setAccount: 'not a function' }];
+    window.s_c_in = 1;
+    window.s_giq = [{ oun: 'rsid', un: 'rsid,rollup', tagContainerName: 'tc' }];
+    runRedirect();
+    assert.strictEqual(window.s_giq, 0, 'queue of the legacy H code completed');
+    assert.strictEqual(window.s_gi('rsid'), window.s_c_il[0], 's_gi() returns the tracker');
+
+    // e.g. `s_gi()` of the page which returns no tracker
+    clearGlobalProps(...GLOBALS);
+    window.s_gi = () => undefined;
+    window.s_giq = [{ oun: 'rsid', un: 'rsid,rollup', tagContainerName: 'tc' }];
+    runRedirect();
+    assert.strictEqual(window.s_giq, 0, 'queue completed without a tracker');
 });
 
 test('Keeps the real library and installs only the missing parts', (assert) => {

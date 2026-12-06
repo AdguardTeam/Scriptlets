@@ -244,14 +244,23 @@ export function mockAdobeAnalytics(): boolean {
                         get: () => onLoadCallback,
                         set: (callback: unknown) => {
                             onLoadCallback = callback;
-                            runProtected(callback, [s, loaded]);
+                            if (typeof callback === 'function') {
+                                // called at once and directly, as `n(t,a)` of the library, which calls it later,
+                                // by its own `apply()` with the tracker, only while the page is prerendered
+                                runProtected(() => callback(s, loaded), []);
+                            }
                         },
                     });
                 } catch (e) {
                     // a module object of the page may not allow it
                 }
             }
-            runProtected(onLoad, [s, module]);
+            if (typeof onLoad === 'function') {
+                const loadedModule = module;
+                // called at once and directly, as `n(t,a)` of the library, which calls it later,
+                // by its own `apply()` with the tracker, only while the page is prerendered
+                runProtected(() => onLoad(s, loadedModule), []);
+            }
         };
         s.Util = {
             urlEncode: amEscape,
@@ -272,15 +281,17 @@ export function mockAdobeAnalytics(): boolean {
     };
 
     /**
-     * Calls a method of a tracker as a method, i.e. with the tracker as its receiver, as AppMeasurement does,
-     * e.g. of a tracker of the page in `s_c_il`, and catches its errors.
+     * Calls a method of a tracker directly, as a member of the tracker, as AppMeasurement does,
+     * e.g. `t.setAccount(e)`, also of a tracker of the page in `s_c_il`, and catches its errors.
+     * The method is read in the protected function, so an error of reading it is caught too,
+     * and a missing tracker or method, or one which is not a function, is ignored.
      *
      * @param tracker Tracker.
      * @param name Name of the method.
-     * @param args Arguments.
+     * @param arg Argument of the method.
      */
-    const callMethod = (tracker: unknown, name: string, args: unknown[]) => {
-        runProtected(tracker ? (tracker as PlainRecord)[name] : undefined, args, tracker);
+    const callMethod = (tracker: unknown, name: string, arg: unknown) => {
+        runProtected(() => (tracker as Record<string, (value: unknown) => void>)[name](arg), []);
     };
 
     /**
@@ -304,7 +315,7 @@ export function mockAdobeAnalytics(): boolean {
                     matches = wanted.some((suite) => own.indexOf(suite) >= 0);
                 }
                 if (matches) {
-                    callMethod(instance, 'setAccount', [account]);
+                    callMethod(instance, 'setAccount', account);
                     return instance;
                 }
             }
@@ -329,8 +340,8 @@ export function mockAdobeAnalytics(): boolean {
             if (Array.isArray(queue)) {
                 queue.forEach((item: PlainRecord) => {
                     const tracker = (w.s_gi as (account: unknown) => PlainRecord)(item && item.oun);
-                    callMethod(tracker, 'setAccount', [item && item.un]);
-                    callMethod(tracker, 'setTagContainer', [item && item.tagContainerName]);
+                    callMethod(tracker, 'setAccount', item && item.un);
+                    callMethod(tracker, 'setTagContainer', item && item.tagContainerName);
                 });
             }
             w.s_giq = 0;

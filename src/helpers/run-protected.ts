@@ -10,7 +10,7 @@
  * e.g. `runProtected(() => code.finish(), [])`.
  * Without `receiver`, `this` of the callback is `null` in strict code, as with `apply(null, args)` of e.g.
  * the Visitor API. A given `receiver` is passed as it is, also `undefined`,
- * e.g. a tracker whose method is called, or the receiver of a `[receiver, callback]` pair of the page.
+ * e.g. the receiver of a `[receiver, callback]` pair of the page.
  *
  * Nothing is returned, also if the callback returns a value, so that a mocked method which returns
  * the result of this function, e.g. `getUser: (callback) => runProtected(callback, [null])`,
