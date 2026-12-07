@@ -324,9 +324,12 @@ sub-commands:
    the new entries and exits before the docs are generated, so review
    `scripts/compatibility-table.json` and run `pnpm wiki` again.
 1. `pnpm wiki:build-docs` — regenerates `about-scriptlets.md`,
-   `about-trusted-scriptlets.md` and `about-redirects.md` from the
-   `@scriptlet`/`@trustedScriptlet`/`@redirect` and `@description` comments of
-   the source files.
+   `about-trusted-scriptlets.md` and `about-redirects.md` from the JSDoc
+   comments of the source files. Such a comment has the
+   `@scriptlet`/`@trustedScriptlet`/`@redirect`, `@description` and `@added`
+   tags only, in this order, and no other line which starts with `@`, e.g. an
+   exception rule in an example, or the command fails, as does `pnpm build`
+   for a redirect.
 
 The Prepare release workflow runs `pnpm wiki` and commits the result to the
 release PR. Do not edit the generated pages by hand.

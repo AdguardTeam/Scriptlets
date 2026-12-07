@@ -231,11 +231,14 @@ The library is organized into four public entry points, each exposed via
    functions.
 
 Each scriptlet is a single file in `src/scriptlets/` with a JSDoc header
-containing `@scriptlet` or `@trustedScriptlet` and `@description` tags.
+containing `@scriptlet` or `@trustedScriptlet`, `@description` and `@added`
+tags, see rule 3 of [Code quality standards](#ii-code-quality-standards).
 These tags drive auto-generated wiki documentation.
 
 Shared logic lives in `src/helpers/`. Helpers are bundled into each scriptlet
-at build time — they MUST NOT have side effects or rely on module-level state.
+at build time — they MUST NOT have module-level side effects or rely on
+module-level state. Calling a helper may have side effects, e.g.
+`mockAdobeVisitor()` sets the globals of the page.
 
 **Rationale**: Scriptlets are inlined into web pages individually; they cannot
 share runtime modules so all dependencies must be statically bundleable.
@@ -295,10 +298,19 @@ Project-specific rules:
 2. TypeScript is preferred for new files. Existing `.js` files MAY remain as-is.
 
 3. All scriptlet and redirect source files MUST include JSDoc with `@scriptlet`
-   (or `@trustedScriptlet` / `@redirect`) and `@description` tags.
+   (or `@trustedScriptlet` / `@redirect`), `@description` and `@added` tags, in
+   this order and without other tags. No other line of this comment may start
+   with `@`, also inside a code block: e.g. an exception rule MUST be written
+   inside a line, as `` `@@||example.org^` ``. The first line of the
+   description of a redirect MUST be a short sentence which ends on that line,
+   e.g. `Mocks the IMA SDK of Google.`
 
    **Rationale**: The `wiki:build-docs` script generates documentation from
-   these tags.
+   these tags, and its parser starts a new tag at each line which starts with
+   `@`, which would cut the description there. The first line of the
+   description of a redirect is its `comment` in `dist/redirects.yml`, see
+   `getComment()` in `scripts/build-redirects.js`, so a sentence which goes on
+   to the next line is cut there.
 
 4. Imports MUST use `type` qualifier for type-only imports
    (`import { type Foo }`).
@@ -648,6 +660,91 @@ Project-specific rules:
     serialize, even though `JSON.parse()` has parsed it. Logging should not
     change the behavior of the page.
 
+23. Redirect resources and scriptlets which call callbacks of the page, e.g.
+    ones registered with a mocked API or queued in a command queue of the mocked
+    library, SHOULD call them with the `runProtected()` helper, instead of a
+    local copy of it or a `try`/`catch` at each call site, and list it in
+    `injections`. If the library calls a callback by its `apply()` with a
+    receiver, e.g. the receiver of a `[receiver, callback]` pair or the optional
+    context of a listener of `optIn.on()` of the Visitor API, the receiver is
+    passed as the third argument, which is passed to the callback as it is, also
+    `undefined`, e.g. a context which the page has not given. If the library
+    calls a callback directly, not by its `apply()`, e.g. `handler(event)` or
+    `code.finish()`, the resource SHOULD call it in the same way in an arrow
+    function passed to the helper, e.g. `runProtected(() => code.finish(), [])`,
+    or MAY call it so in a `try` at the call site, with a comment, e.g. the
+    commands of `jad` and `prebid`. When the helper is used for a callback which
+    the library calls by its `call()` with a receiver, e.g. the handlers of
+    `event_emitter.on()` of `optimizely`, the call is kept in the arrow
+    function, without the third argument, as the helper calls the callback by
+    its `apply()`. A callback whose return value is needed, e.g. `register()` in
+    `adobe-target`, MAY be called in a `try` at the call site, with a comment,
+    as the helper returns nothing.
+
+    **Rationale**: The helper calls the callback as the mocked libraries do,
+    by default without a receiver, i.e. with `null`, as `apply(null, args)` of
+    e.g. the Visitor API, which gives it `this === null` in strict code, so `this`
+    is not an internal array or object of the resource, and catches its errors,
+    so that one failing callback does not stop the resource or the other
+    callbacks. An omitted receiver is told from a given `undefined` by the
+    number of arguments, as a default parameter would replace `undefined` with
+    `null`. It calls the callback by its own `apply()`, as e.g. the Visitor API,
+    AppMeasurement and the SDK of Sensors Analytics do, so an `apply` which the
+    page has set on the callback is used, and the callback is not called if it
+    is not a function, while a library which calls the callback directly does
+    neither, and a spread call would need a Babel helper which is not in the
+    built resource. It returns nothing, also if the callback returns a value, so
+    that a mocked method which returns its result, e.g.
+    `getUser: (callback) => runProtected(callback, [null])`, returns nothing, as
+    the library, and not the value of the callback of the page.
+
+24. Redirect resources and scriptlets which send a request instead of the mocked library, to keep
+    a function of the page, e.g. the site search and the widgets of `cxense`, MUST send it with
+    `fetch()`, `credentials: 'omit'` and `referrerPolicy: 'no-referrer'`, to a fixed host and path,
+    with nothing which identifies the visitor or the page unless the page itself has put it in the
+    request, and MUST use only data of the response: no code or markup of it is run or inserted,
+    e.g. no JSONP script, no template, no `innerHTML`. Text is set with `textContent`, and URLs of
+    the response are parsed and limited, e.g. to the site of the page, in a helper covered by a
+    Vitest spec, see rule 14. A host is of the site of the page only if it is the host of the page,
+    without `www.`, or its subdomain: the registrable domain MUST NOT be guessed, e.g. from the
+    number or the length of labels. Resources named by the response, e.g. images, MUST be requested
+    the same way, with `redirect: 'error'`, and shown from the fetched data, e.g. a blob, not by an
+    element which requests the URL itself, e.g. `img`.
+    A request which the page has not made itself, e.g. of a widget, MUST have a fixed URL format
+    which is documented in the JSDoc with an exception rule for it, limited to its request type
+    if the library sends another one, e.g. `$xmlhttprequest` instead of a script, and it MUST be
+    sent once: a failed or empty response is not requested again, and nothing is changed for it.
+
+    **Rationale**: The mocked library is blocked because it tracks the visitor, so its mock must
+    not send an id, cookies or the URL of the page, and must not run code which the blocked service
+    sends. Without the referrer policy, `fetch()` may send the URL of the page or its origin in the
+    `Referer` header. A documented request lets filter lists allow the request of the mock while
+    the requests of the real library stay blocked. Without a list of public suffixes, a guess takes
+    unrelated sites of one suffix for the same site, e.g. `a.github.io` and `b.github.io`.
+    An `img` element follows a redirect of an allowed URL to any host, and sends the cookies
+    of that host.
+
+25. Redirect resources and scriptlets which mock a library SHOULD compute the results of its
+    utilities only if pages are seen using them, or the documentation of the library shows pages
+    how to use them, e.g. the `page` of `cX.parseHashArgs()` of `cxense` to navigate, or if a result computed
+    otherwise would be wrong for the page, e.g. `cX.trim()` or `cX.createDelegate()`, and return empty
+    results of the right type otherwise, e.g. `{}`, `[]` or `''`, so that code of the page which uses
+    a result does not throw.
+
+    **Rationale**: Each mocked utility is code which is injected into the pages and has to be
+    maintained and tested, while a page whose library is blocked rarely needs its exact results.
+
+26. Redirect resources and scriptlets which may both run on a page, e.g. the scriptlet and the redirect
+    resource of one library, SHOULD find an earlier run by a presence check, e.g. the object of the mock,
+    or a non-enumerable record of it on a command queue which it has taken, as in `piano-analytics`,
+    and reuse it, instead of running the queue again or keeping track of which commands have been run.
+
+    **Rationale**: Replaying a queue once per command needs much more code, which is injected into
+    the pages, while both run only if both rules apply. In `piano-analytics`, which sends nothing,
+    a command which a later run misses, e.g. one which the page adds without the `push()` of the mock,
+    loses only its own effects, e.g. a callback of `getVisitorId`, which is accepted there; a mock whose
+    commands do more, e.g. send a request as `cxense` does, has to weigh what a missed command loses.
+
 ### III. Testing discipline
 
 - **QUnit tests** (`tests/scriptlets/`, `tests/redirects/`,
@@ -673,6 +770,36 @@ Project-specific rules:
   `tests/helpers.js`, as the property which stores the shared spoofed clicks
   is not configurable outside of tests, so the page cannot replace it. It is
   tested without the wrapper in `tests/helpers/spoofed-clicks-property.spec.ts`.
+
+- Tests MUST NOT leave observers, timers or listeners of `window` and
+  `document` running after they end, as all tests of a suite run in one page,
+  and the tests dispatch events such as `load` or `DOMContentLoaded` themselves.
+  Tests of resources which keep watching the page without an API to stop it, as
+  the mocked library does, e.g. the dynamic watchers of `kameleoon`,
+  `observeSelector()` of `optimizely` or the startup events of `adobe-target`,
+  SHOULD call `trackPageWatchers()` from `tests/helpers.js` in `beforeEach` and
+  the function which it returns in `afterEach`.
+
+- Tests which check that a redirect resource or a scriptlet which mocks
+  a tracking library does not track the visitor, i.e. sends no requests and
+  sets no cookies or storage items, SHOULD use `recordPageEffects()` from
+  `tests/helpers.js` instead of replacing the native functions themselves, and
+  assert that `getRecords()` of the recorder returns only what is expected,
+  e.g. an empty array, and call its `stop()` in `finally`.
+
+- Tests which run a resource as at document start, i.e. with
+  `document.readyState` of `loading`, SHOULD set it with `stubReadyState()`
+  from `tests/helpers.js` and call the function which it returns in `finally`,
+  e.g. right after the resource has run, instead of defining and deleting the
+  property themselves.
+
+- Behavior which depends on the order of calls of the page, e.g. the opt-in
+  service of `adobe-tags`, whose storage the page may enable before or after
+  its other calls, SHOULD be defined by one rule and tested by enumerating
+  the sequences of calls against a reference, e.g. the same resource called
+  in the order of the library, rather than by a test for each order which
+  has been reported, see "A configuration passed later…" in
+  `tests/redirects/adobe-tags.test.js`.
 
 - Every new scriptlet or redirect MUST have a corresponding `.test.js` file
   in the appropriate `tests/` subdirectory.

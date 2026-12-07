@@ -85,7 +85,13 @@ export { trustedJsonSetFetchResponseNames } from './trusted-json-set-fetch-respo
 export { trustedJsonSetXhrResponseNames } from './trusted-json-set-xhr-response';
 // redirects as scriptlets
 // https://github.com/AdguardTeam/Scriptlets/issues/300
+export { AdobeAnalyticsNames } from './adobe-analytics';
+export { AdobeTagsNames } from './adobe-tags';
+export { AdobeTargetNames } from './adobe-target';
+export { AdobeVisitorNames } from './adobe-visitor';
 export { AmazonApstagNames } from './amazon-apstag';
+export { ChartbeatNames } from './chartbeat';
+export { CxenseNames } from './cxense';
 export { DidomiLoaderNames } from './didomi-loader';
 export { Fingerprintjs2Names } from './fingerprintjs2';
 export { Fingerprintjs3Names } from './fingerprintjs3';
@@ -97,10 +103,17 @@ export { GoogleIma3Names } from './google-ima3';
 export { GoogleIma3DaiNames } from './google-ima3-dai';
 export { GoogleSyndicationAdsByGoogleNames } from './googlesyndication-adsbygoogle';
 export { GoogleTagServicesGptNames } from './googletagservices-gpt';
+export { JadNames } from './jad';
+export { KameleoonEngineNames } from './kameleoon';
 export { MatomoNames } from './matomo';
 export { metrikaYandexTagNames } from './metrika-yandex-tag';
 export { metrikaYandexWatchNames } from './metrika-yandex-watch';
 export { NaverWcslogNames } from './naver-wcslog';
+export { OptimizelyNames } from './optimizely';
 export { PardotNames } from './pardot-1.0';
+export { PianoAnalyticsNames } from './piano-analytics';
 export { PrebidNames } from './prebid';
 export { ScoreCardResearchBeaconNames } from './scorecardresearch-beacon';
+export { SensorsAnalyticsNames } from './sensors-analytics';
+export { VwoNames } from './vwo';
+export { WurflNames } from './wurfl';

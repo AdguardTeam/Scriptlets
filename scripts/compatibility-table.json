@@ -28,12 +28,34 @@
             "ubo": "adjust-setTimeout.js (adjust-setTimeout, nano-setTimeout-booster, nano-setTimeout-booster.js, nano-stb, nano-stb.js)"
         },
         {
+            "adg": "adobe-analytics"
+        },
+        {
+            "adg": "adobe-tags"
+        },
+        {
+            "adg": "adobe-target"
+        },
+        {
+            "adg": "adobe-visitor"
+        },
+        {
+            "adg": "amazon-apstag",
+            "ubo": "amazon-apstag.js (amazon-apstag)"
+        },
+        {
             "adg": "call-nothrow",
             "ubo": "call-nothrow.js (call-nothrow)"
         },
         {
+            "adg": "chartbeat"
+        },
+        {
             "adg": "close-window",
             "ubo": "close-window.js (window-close-if.js, window-close-if)"
+        },
+        {
+            "adg": "cxense"
         },
         {
             "adg": "debug-current-inline-script"
@@ -43,10 +65,6 @@
         },
         {
             "adg": "debug-on-property-write"
-        },
-        {
-            "adg": "amazon-apstag",
-            "ubo": "amazon-apstag.js (amazon-apstag)"
         },
         {
             "adg": "didomi-loader"
@@ -98,6 +116,9 @@
             "ubo": "googletagservices_gpt.js (ubo-googletagservices_gpt.js, ubo-googletagservices_gpt)"
         },
         {
+            "adg": "jad"
+        },
+        {
             "adg": "json-edit",
             "ubo": "json-edit.js (json-edit)"
         },
@@ -105,6 +126,9 @@
             "adg": "json-prune",
             "ubo": "json-prune.js (json-prune)",
             "abp": "json-prune"
+        },
+        {
+            "adg": "kameleoon"
         },
         {
             "adg": "log",
@@ -150,7 +174,13 @@
             "adg": "no-topics"
         },
         {
+            "adg": "optimizely"
+        },
+        {
             "adg": "pardot-1.0"
+        },
+        {
+            "adg": "piano-analytics"
         },
         {
             "adg": "prebid"
@@ -247,6 +277,9 @@
             "adg": "scorecardresearch-beacon"
         },
         {
+            "adg": "sensors-analytics"
+        },
+        {
             "adg": "set-attr",
             "ubo": "set-attr.js (set-attr)"
         },
@@ -277,6 +310,12 @@
         {
             "adg": "spoof-css",
             "ubo": "spoof-css.js"
+        },
+        {
+            "adg": "vwo"
+        },
+        {
+            "adg": "wurfl"
         },
         {
             "adg": "xml-prune",
@@ -463,6 +502,18 @@
             "abp": "32x32-transparent-png"
         },
         {
+            "adg": "adobe-analytics"
+        },
+        {
+            "adg": "adobe-tags"
+        },
+        {
+            "adg": "adobe-target"
+        },
+        {
+            "adg": "adobe-visitor"
+        },
+        {
             "adg": "amazon-apstag",
             "ubo": "amazon_apstag.js"
         },
@@ -470,8 +521,15 @@
             "adg": "ati-smarttag"
         },
         {
+            "adg": "chartbeat",
+            "ubo": "chartbeat.js"
+        },
+        {
             "adg": "click2load.html",
             "ubo": "click2load.html"
+        },
+        {
+            "adg": "cxense"
         },
         {
             "adg": "didomi-loader"
@@ -513,6 +571,12 @@
         },
         {
             "adg": "gemius"
+        },
+        {
+            "adg": "jad"
+        },
+        {
+            "adg": "kameleoon"
         },
         {
             "adg": "matomo"
@@ -581,7 +645,15 @@
             "ubo": "noop-vast4.xml"
         },
         {
+            "adg": "optimizely",
+            "ubo": "optimizely.js"
+        },
+        {
             "adg": "pardot-1.0"
+        },
+        {
+            "adg": "piano-analytics",
+            "ubo": "piano-analytics.js"
         },
         {
             "adg": "prebid"
@@ -610,17 +682,24 @@
             "ubo": "scorecardresearch_beacon.js"
         },
         {
+            "adg": "sensors-analytics",
+            "ubo": "sensors-analytics.js"
+        },
+        {
             "adg": "set-popads-dummy",
             "ubo": "popads-dummy.js"
+        },
+        {
+            "adg": "vwo"
+        },
+        {
+            "adg": "wurfl"
         },
         {
             "ubo": "amazon_ads.js"
         },
         {
             "ubo": "ampproject_v0.js"
-        },
-        {
-            "ubo": "chartbeat.js"
         },
         {
             "ubo": "doubleclick_instream_ad_status.js"
@@ -648,16 +727,10 @@
             "ubo": "noop-0.5s.mp3"
         },
         {
-            "ubo": "sensors-analytics.js"
-        },
-        {
             "ubo": "nitropay_ads.js"
         },
         {
             "ubo": "adthrive_abd.js"
-        },
-        {
-            "ubo": "piano-analytics.js"
         },
         {
             "ubo": "freestar_pubfig.js"

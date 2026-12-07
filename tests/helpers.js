@@ -207,6 +207,21 @@ export const clearCookie = (cName) => {
     document.cookie = `${cName}=; path=/; max-age=0`;
 };
 
+/**
+ * Removes the cookies of the Visitor API of Adobe which the tests of the Adobe resources may leave, i.e.
+ * `AMCV_<orgId>`, which the mocks set, `AMCVS_<orgId>`, and `adobeujs-optin`, the stored decision of its
+ * opt-in service, e.g. if a test fails before its own cleanup.
+ */
+export const removeAdobeCookies = () => {
+    document.cookie.split(';').map((cookie) => cookie.split('=')[0].trim())
+        .filter((cookieName) => {
+            return cookieName.startsWith('AMCV_') || cookieName.startsWith('AMCVS_') || cookieName === 'adobeujs-optin';
+        })
+        .forEach((cookieName) => {
+            document.cookie = `${cookieName}=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT`;
+        });
+};
+
 export const isSafariBrowser = () => navigator.vendor === 'Apple Computer, Inc.';
 
 export const PANEL_ID = 'panel';
@@ -288,6 +303,300 @@ export const ATTR_SETTLE_DELAY_MS = 100;
  * Idle window during which no attribute mutations are expected once attribute scriptlets have settled.
  */
 export const ATTR_IDLE_WINDOW_MS = 300;
+
+/**
+ * Records the mutation observers, intervals, timeouts, and event listeners of `window` and `document` which are
+ * created while a test runs, e.g. by a redirect resource which keeps watching the page as the mocked library does,
+ * without an API to stop it, and returns a function which stops them, i.e. removes the listeners as well,
+ * and restores the native functions, e.g. in `afterEach`, so that they do not run during the next tests
+ * of the page, e.g. a `load` or `DOMContentLoaded` listener when a next test dispatches the event.
+ * Timers which QUnit itself has saved before are not affected.
+ *
+ * @returns {Function} Function which stops the recorded observers, timers and listeners, once.
+ * @throws {TypeError} If `addEventListener` of `window` or `document`, or another function, cannot be replaced,
+ * after what has been replaced before is restored.
+ */
+export const trackPageWatchers = () => {
+    const NativeMutationObserver = window.MutationObserver;
+    const nativeSetInterval = window.setInterval;
+    const nativeSetTimeout = window.setTimeout;
+    const observers = [];
+    const intervals = [];
+    const timeouts = [];
+    const listeners = [];
+    // functions which restore what has been replaced, in the order of the replacements
+    const restores = [];
+    /**
+     * Replaces `addEventListener` of `window` or `document` with a function which records the added listeners.
+     *
+     * @param {EventTarget} owner `window` or `document`
+     */
+    const trackListeners = (owner) => {
+        // e.g. a spy of the test, which is restored as it is, otherwise the method of the prototype
+        const descriptor = Object.getOwnPropertyDescriptor(owner, 'addEventListener');
+        const previousAddEventListener = owner.addEventListener;
+        const trackedAddEventListener = function addEventListener(...args) {
+            // the target on which it is called, e.g. `document` by the method of `window`
+            const target = this === undefined || this === null ? window : this;
+            // the arguments as they are passed, also their number, e.g. the fourth one of Firefox, or a missing
+            // listener, which throws; only the name and the options are converted once, as by the browser,
+            // and the values are passed to it, so the listener is removed with the name and the `capture`
+            // which it has been added with, also if they are changed later, or return another value on the next read
+            const nativeArgs = args.slice();
+            if (nativeArgs.length > 0) {
+                // a template literal, which throws for a symbol, as the browser
+                nativeArgs[0] = `${nativeArgs[0]}`;
+            }
+            const options = nativeArgs[2];
+            let capture = !!options;
+            // objects, also functions, are options dictionaries, as for the browser
+            if (options !== null && (typeof options === 'object' || typeof options === 'function')) {
+                capture = !!options.capture;
+                nativeArgs[2] = {
+                    capture,
+                    once: options.once,
+                    passive: options.passive,
+                    signal: options.signal,
+                };
+            }
+            const result = previousAddEventListener.apply(this, nativeArgs);
+            // only if it has been added, as an invalid listener throws, e.g. caught by the code which adds it
+            listeners.push({
+                target,
+                type: nativeArgs[0],
+                listener: nativeArgs[1],
+                capture,
+            });
+            return result;
+        };
+        // defined, so that also an own property which is not writable, e.g. of a spy, is replaced
+        Object.defineProperty(owner, 'addEventListener', {
+            configurable: true,
+            enumerable: descriptor ? descriptor.enumerable : false,
+            writable: true,
+            value: trackedAddEventListener,
+        });
+        restores.push(() => {
+            if (descriptor) {
+                Object.defineProperty(owner, 'addEventListener', descriptor);
+            } else {
+                delete owner.addEventListener;
+            }
+        });
+    };
+    try {
+        trackListeners(window);
+        trackListeners(document);
+        window.MutationObserver = class extends NativeMutationObserver {
+            constructor(callback) {
+                super(callback);
+                observers.push(this);
+            }
+        };
+        restores.push(() => {
+            window.MutationObserver = NativeMutationObserver;
+        });
+        window.setInterval = function setInterval(...args) {
+            const id = nativeSetInterval.apply(window, args);
+            intervals.push(id);
+            return id;
+        };
+        restores.push(() => {
+            window.setInterval = nativeSetInterval;
+        });
+        window.setTimeout = function setTimeout(...args) {
+            const id = nativeSetTimeout.apply(window, args);
+            timeouts.push(id);
+            return id;
+        };
+        restores.push(() => {
+            window.setTimeout = nativeSetTimeout;
+        });
+    } catch (e) {
+        // e.g. a property which cannot be replaced, so that nothing which has been replaced before is kept
+        restores.forEach((restore) => restore());
+        throw e;
+    }
+    let isStopped = false;
+    return () => {
+        // once, as e.g. `afterEach` may call it again after the test, which has restored a spy itself
+        if (isStopped) {
+            return;
+        }
+        isStopped = true;
+        restores.forEach((restore) => restore());
+        observers.forEach((observer) => observer.disconnect());
+        intervals.forEach((id) => clearInterval(id));
+        timeouts.forEach((id) => clearTimeout(id));
+        listeners.forEach(({
+            target,
+            type,
+            listener,
+            capture,
+        }) => {
+            try {
+                EventTarget.prototype.removeEventListener.call(target, type, listener, capture);
+            } catch (e) {
+                // e.g. a target which is not an event target, so that the other listeners are removed
+            }
+        });
+    };
+};
+
+/**
+ * Sets `document.readyState` of the page to a state, e.g. `loading`, as at document start, when a scriptlet runs
+ * before the page, and returns a function which restores it, once, e.g. in `finally`.
+ *
+ * @param {string} state State of the document, i.e. `loading`, `interactive` or `complete`.
+ * @returns {Function} Function which restores the state of the document.
+ */
+export const stubReadyState = (state) => {
+    const original = Object.getOwnPropertyDescriptor(document, 'readyState');
+    Object.defineProperty(document, 'readyState', { configurable: true, get: () => state });
+    let isRestored = false;
+    return () => {
+        if (isRestored) {
+            return;
+        }
+        isRestored = true;
+        if (original) {
+            Object.defineProperty(document, 'readyState', original);
+        } else {
+            // the getter of the prototype
+            delete document.readyState;
+        }
+    };
+};
+
+/**
+ * Records what a resource which must not track the visitor does on the page while a test runs, until it is stopped:
+ * requests, i.e. `fetch()`, `XMLHttpRequest`, `navigator.sendBeacon()` and `Image`, which are not sent, cookies
+ * and storage items, which are not set, created elements, nodes added to or removed from the page outside
+ * the QUnit report, changed lengths of the storages, and loaded resources.
+ *
+ * @returns {{
+ *     record: (label: string) => Function,
+ *     getRecords: () => string[],
+ *     stop: Function,
+ * }} `record()` returns a function which records its label, e.g. a callback which must not be called,
+ * `getRecords()` returns all records, e.g. `cookie:<value>`, `added:DIV` or `resource:<url>`, and `stop()`
+ * restores the page, once.
+ * @throws {Error} If the page cannot be recorded, after what has been replaced before is restored.
+ */
+export const recordPageEffects = () => {
+    const records = [];
+    const resources = [];
+    const record = (label) => () => {
+        records.push(label);
+    };
+    const storageLengths = [localStorage.length, sessionStorage.length];
+    // functions which restore what has been replaced, in the order of the replacements
+    const restores = [];
+    /**
+     * Replaces a property of an object, and saves its own descriptor, e.g. of a spy of the test, to restore it,
+     * or deletes it if it is inherited.
+     *
+     * @param {object} owner Object, e.g. `navigator`.
+     * @param {string} property Name of the property, e.g. `sendBeacon`.
+     * @param {PropertyDescriptor} descriptor Descriptor of the replacement.
+     */
+    const replace = (owner, property, descriptor) => {
+        const original = Object.getOwnPropertyDescriptor(owner, property);
+        Object.defineProperty(owner, property, { configurable: true, ...descriptor });
+        restores.push(() => {
+            if (original) {
+                Object.defineProperty(owner, property, original);
+            } else {
+                delete owner[property];
+            }
+        });
+    };
+    /**
+     * Records the nodes added to or removed from the page, except the ones of the QUnit report.
+     *
+     * @param {MutationRecord[]} mutations Mutation records.
+     */
+    const recordNodes = (mutations) => {
+        const qunit = document.getElementById('qunit');
+        mutations.forEach((mutation) => {
+            if (qunit && qunit.contains(mutation.target)) {
+                return;
+            }
+            mutation.addedNodes.forEach((node) => records.push(`added:${node.nodeName}`));
+            mutation.removedNodes.forEach((node) => records.push(`removed:${node.nodeName}`));
+        });
+    };
+    /**
+     * Records the loaded resources, which are observed, as the page may clear the buffer of the resource timing.
+     *
+     * @param {PerformanceEntry[]} entries Entries of the resource timing.
+     */
+    const recordResources = (entries) => {
+        entries.forEach((entry) => resources.push(`resource:${entry.name}`));
+    };
+    let observer;
+    let resourceObserver;
+    try {
+        const nativeCreateElement = document.createElement;
+        replace(window, 'fetch', { writable: true, value: record('fetch') });
+        replace(XMLHttpRequest.prototype, 'open', { writable: true, value: record('XMLHttpRequest') });
+        replace(navigator, 'sendBeacon', { writable: true, value: record('sendBeacon') });
+        // a function, as a constructor
+        replace(window, 'Image', {
+            writable: true,
+            value: function Image() {
+                records.push('Image');
+            },
+        });
+        replace(Storage.prototype, 'setItem', { writable: true, value: record('setItem') });
+        replace(document, 'createElement', {
+            writable: true,
+            value: function createElement(...args) {
+                records.push(`createElement:${args[0]}`);
+                return nativeCreateElement.apply(document, args);
+            },
+        });
+        replace(document, 'cookie', {
+            get: () => '',
+            set: (value) => {
+                records.push(`cookie:${value}`);
+            },
+        });
+        observer = new MutationObserver(recordNodes);
+        // the document, so that a replaced root element is recorded as well
+        observer.observe(document, { childList: true, subtree: true });
+        resourceObserver = new PerformanceObserver((list) => recordResources(list.getEntries()));
+        resourceObserver.observe({ type: 'resource' });
+    } catch (e) {
+        if (observer) {
+            observer.disconnect();
+        }
+        restores.forEach((restore) => restore());
+        throw e;
+    }
+    let isStopped = false;
+    return {
+        record,
+        getRecords: () => {
+            recordNodes(observer.takeRecords());
+            recordResources(resourceObserver.takeRecords());
+            const result = records.concat(resources);
+            if (localStorage.length !== storageLengths[0] || sessionStorage.length !== storageLengths[1]) {
+                result.push('storage length');
+            }
+            return result;
+        },
+        stop: () => {
+            if (isStopped) {
+                return;
+            }
+            isStopped = true;
+            observer.disconnect();
+            resourceObserver.disconnect();
+            restores.forEach((restore) => restore());
+        },
+    };
+};
 
 /**
  * Returns a promise which resolves after given delay.
