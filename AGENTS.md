@@ -44,7 +44,8 @@ AdGuard/uBO/ABP syntaxes, and compatibility metadata.
 ```text
 scriptlets/
 ├── .github/
-│   └── workflows/            # GitHub Actions: ci, mirror, prepare/publish release
+│   └── workflows/            # GitHub Actions: ci, cleanup-merged-branch, mirror,
+│                             # prepare/publish release
 ├── scripts/                  # Build and utility scripts (build, test, wiki)
 ├── src/
 │   ├── converters/           # Rule syntax converters (ADG ↔ UBO ↔ ABP)
@@ -140,7 +141,11 @@ You MUST follow the following rules for EVERY task that you perform:
 - CI/CD runs on GitHub Actions (`.github/workflows/`): `ci.yml` uses the shared
   `set-dev-version` action before Docker builds, while `mirror.yml`,
   `prepare-release.yml`, and `publish-release.yml` delegate to shared reusable
-  workflows. `package.json` MUST NOT contain a committed `version` field.
+  workflows. `cleanup-merged-branch.yml` deletes a merged PR head branch via
+  `ext-shared-actions/delete-merged-branch.yml`, keeping `archive/*`,
+  `develop`, `dist`, `master`, and branches starting with `release`
+  (including `release-bump/<tag>`) or `hotfix`. `package.json` MUST NOT
+  contain a committed `version` field.
   Clean local builds derive the next patch `-dev` version from the latest
   released `CHANGELOG.md` heading. CI stamps that same development version,
   and release builds stamp the manually selected release version. The build
