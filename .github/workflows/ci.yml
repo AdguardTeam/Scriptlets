@@ -23,7 +23,7 @@ concurrency:
 
 jobs:
   ci:
-    name: CI
+    name: all-tests-passed
     runs-on: team-extensions
     permissions:
       # Least privilege: CI only checks out and builds; it never pushes from
