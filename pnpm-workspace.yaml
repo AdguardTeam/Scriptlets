@@ -4,6 +4,12 @@ minimumReleaseAge: 10080
 minimumReleaseAgeExclude:
   - '@adguard/*'
 
+# pnpm 11 and later read overrides only from this file. They ignore the
+# "pnpm" field of package.json, so an override left there would silently
+# stop applying. The basic-ftp pin now lives here.
+overrides:
+  basic-ftp: 5.2.1
+
 # Workspace packages. Only tests/ is a member: it owns the QUnit/Puppeteer
 # runtime dependencies so non-browser CI stages (lint, vitest, smoke, build, wiki)
 # can install just the root package via `--filter @adguard/scriptlets`.
@@ -11,3 +17,17 @@ minimumReleaseAgeExclude:
 # its own package.json) is NOT a workspace member.
 packages:
   - 'tests'
+
+# pnpm 11 and later deny build scripts of dependencies unless this map allows
+# them. strictDepBuilds is on by default, so an unlisted build script fails
+# the install. The list covers the root project and the tests workspace.
+allowBuilds:
+  # The postinstall script only prints a donation banner. No artifact is
+  # built, so the script is not needed.
+  core-js: false
+  # esbuild uses its postinstall script to set up the platform binary. Both
+  # versions come from transitive dependencies (tsx and vitest).
+  esbuild: true
+  # puppeteer uses its postinstall script to install Chrome. The QUnit stages
+  # need the browser, and the puppeteer image has it pre-installed.
+  puppeteer: true

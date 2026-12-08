@@ -11,7 +11,7 @@ Redirect Resources library.
 | Tool      | Version           | Notes                        |
 | --------- | ----------------- | ---------------------------- |
 | [Node.js] | 22.23.5           | Use [nvm] to manage versions |
-| [pnpm]    | >=10.33.4 and <11 | Package manager              |
+| [pnpm]    | >=12.26.0 and <13 | Package manager              |
 | [Git]     | Latest            | Version control              |
 
 > **Note**: Development is tested on macOS and Linux. Windows users should use

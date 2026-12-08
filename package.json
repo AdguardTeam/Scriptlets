@@ -35,7 +35,7 @@
     "license": "GPL-3.0",
     "engines": {
         "node": ">=22.23.5",
-        "pnpm": ">=10.33.4 <11"
+        "pnpm": ">=12.26.0 <13"
     },
     "repository": {
         "type": "git",
@@ -63,12 +63,6 @@
         "./validators": {
             "types": "./dist/types/validators/index.d.ts",
             "import": "./dist/validators/index.js"
-        }
-    },
-    "pnpm": {
-        "neverBuiltDependencies": [],
-        "overrides": {
-            "basic-ftp": "5.2.1"
         }
     },
     "dependencies": {
