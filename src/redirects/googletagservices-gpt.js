@@ -302,6 +302,35 @@ export function GoogleTagServicesGpt(source) {
         return slot;
     };
 
+    /**
+     * Defines an out-of-page slot as GPT does, for the arguments which a page can tell apart:
+     * - an element id gives a slot of that element, which `display()` finds by the id;
+     * - no element id (omitted, `null` or `''`) gives a slot with the element id which GPT generates,
+     *   `gpt_unit_<adUnitPath>_<n>`, `n` being the number of slots defined for the path before;
+     * - a format of `googletag.enums.OutOfPageFormat`, or any other number, gives `null`,
+     *   as GPT does on a page which does not support the format; so does any other value;
+     * - an element which already has a slot, or an empty or non-string ad unit path, give `null`.
+     *
+     * @param {string} adUnitPath Ad unit path of the slot.
+     * @param {string|number|null} [divOrFormat] Element id of the slot, or a format of `OutOfPageFormat`.
+     * @returns {object|null} The slot, or `null` if no slot is defined.
+     */
+    const defineOutOfPageSlot = (adUnitPath, divOrFormat) => {
+        if (typeof adUnitPath !== 'string' || adUnitPath === '') {
+            return null;
+        }
+        let divId = divOrFormat;
+        if (divOrFormat === undefined || divOrFormat === null || divOrFormat === '') {
+            divId = `gpt_unit_${adUnitPath}_${slotsPerPath.get(adUnitPath) || 0}`;
+        } else if (typeof divOrFormat !== 'string') {
+            return null;
+        }
+        if (slotsById.has(divId)) {
+            return null;
+        }
+        return defineSlot(adUnitPath, 0, divId);
+    };
+
     let initialLoadDisabled = false;
 
     const pubAdsService = {
@@ -389,7 +418,7 @@ export function GoogleTagServicesGpt(source) {
     };
     googletag.companionAds = () => companionAdsService;
     googletag.content = () => contentService;
-    googletag.defineOutOfPageSlot = defineSlot;
+    googletag.defineOutOfPageSlot = defineOutOfPageSlot;
     googletag.defineSlot = defineSlot;
     googletag.destroySlots = function () {
         slots.clear();

@@ -5,8 +5,27 @@ const name = 'googletagservices-gpt';
 
 const changingProps = ['googletag'];
 
+const addedElements = [];
+
+/**
+ * Adds a `div` with the given id to the document, which is removed after the test.
+ *
+ * @param {string} id Id of the element.
+ * @returns {HTMLDivElement} The element.
+ */
+const addElement = (id) => {
+    const element = document.createElement('div');
+    element.id = id;
+    document.body.append(element);
+    addedElements.push(element);
+    return element;
+};
+
 const afterEach = () => {
     clearGlobalProps(...changingProps);
+    while (addedElements.length) {
+        addedElements.pop().remove();
+    }
 };
 
 let redirects;
@@ -300,17 +319,255 @@ test('Checks of zeta-ai.io do not detect the mock', (assert) => {
     assert.deepEqual(detected, [], 'neither surrogate nor gpt_noop is detected');
 });
 
-test('defineOutOfPageSlot() with a format of OutOfPageFormat', (assert) => {
+const OUT_OF_PAGE_FORMATS = [
+    'TOP_ANCHOR',
+    'BOTTOM_ANCHOR',
+    'INTERSTITIAL',
+    'GAME_MANUAL_INTERSTITIAL',
+    'LEFT_SIDE_RAIL',
+    'RIGHT_SIDE_RAIL',
+    'AD_INTENTS',
+    'CONTENT_OVERLAY',
+    'MANAGED_REWARDED',
+];
+
+test('defineOutOfPageSlot() returns null for an invalid ad unit path and registers nothing', (assert) => {
+    evalWrapper(redirects.getRedirect(name).content);
+    const { googletag } = window;
+    addElement('ad');
+
+    assert.strictEqual(googletag.defineOutOfPageSlot('', 'ad'), null, 'empty path gives null');
+    assert.strictEqual(googletag.defineOutOfPageSlot(123, 'ad'), null, 'path which is not a string gives null');
+    assert.strictEqual(googletag.defineOutOfPageSlot(), null, 'no arguments give null');
+
+    const slot = googletag.defineOutOfPageSlot('/1234567/sports', 'ad');
+    assert.notStrictEqual(slot, null, 'the element has no slot after the rejected calls');
+    assert.strictEqual(slot?.getSlotElementId(), 'ad', 'the slot is of the element');
+    assert.ok(document.getElementById('ad'), 'the element is kept');
+});
+
+test('defineOutOfPageSlot() returns null for a managed format and other numbers', (assert) => {
+    evalWrapper(redirects.getRedirect(name).content);
+    const { googletag } = window;
+    const path = '/1234567/formats';
+
+    OUT_OF_PAGE_FORMATS.forEach((format) => {
+        const value = googletag.enums.OutOfPageFormat[format];
+        assert.strictEqual(typeof value, 'number', `${format} is a format of OutOfPageFormat`);
+        assert.strictEqual(googletag.defineOutOfPageSlot(path, value), null, `${format} gives null`);
+    });
+    [0, 99, NaN].forEach((value) => {
+        assert.strictEqual(googletag.defineOutOfPageSlot(path, value), null, `${value} gives null`);
+    });
+
+    const slot = googletag.defineOutOfPageSlot(path);
+    assert.strictEqual(
+        slot?.getSlotElementId(),
+        `gpt_unit_${path}_0`,
+        'no slot number of the path is used by the rejected calls',
+    );
+});
+
+test('defineOutOfPageSlot() returns null for true, a plain object and a DOM element', (assert) => {
+    evalWrapper(redirects.getRedirect(name).content);
+    const { googletag } = window;
+    const path = '/1234567/values';
+    const element = addElement('element');
+
+    assert.strictEqual(googletag.defineOutOfPageSlot(path, true), null, 'true gives null');
+    assert.strictEqual(googletag.defineOutOfPageSlot(path, {}), null, 'object gives null');
+    assert.strictEqual(googletag.defineOutOfPageSlot(path, element), null, 'element gives null');
+
+    const slot = googletag.defineOutOfPageSlot(path);
+    assert.strictEqual(slot?.getSlotElementId(), `gpt_unit_${path}_0`, 'nothing is registered for the path');
+    assert.strictEqual(
+        googletag.defineOutOfPageSlot(path, 'element')?.getSlotElementId(),
+        'element',
+        'nor for the element',
+    );
+});
+
+test('defineOutOfPageSlot() with an element id gives a slot of the element', (assert) => {
+    evalWrapper(redirects.getRedirect(name).content);
+    const { googletag } = window;
+
+    const first = googletag.defineOutOfPageSlot('/1234567/first', 'div-1');
+    const second = googletag.defineOutOfPageSlot('/1234567/second', 'div-2');
+    const numeric = googletag.defineOutOfPageSlot('/1234567/numeric', '5');
+
+    [[first, 'div-1', '/1234567/first'], [second, 'div-2', '/1234567/second'], [numeric, '5', '/1234567/numeric']]
+        .forEach(([slot, id, path]) => {
+            assert.strictEqual(slot?.getSlotElementId(), id, `getSlotElementId() is ${id}`);
+            assert.strictEqual(slot?.getDomId(), id, `getDomId() is ${id}`);
+            assert.strictEqual(slot?.getAdUnitPath(), path, `getAdUnitPath() is ${path}`);
+        });
+    assert.notStrictEqual(first, second, 'different element ids give different slots');
+    assert.notStrictEqual(second, numeric, 'a numeric string is an element id of another slot');
+});
+
+/**
+ * Displays an out-of-page slot by `display()` and checks that its iframe is put into its element
+ * and that a `slotRenderEnded` listener added before is called with the slot.
+ *
+ * @param {object} assert QUnit assert.
+ * @param {boolean} bySlot Whether the slot is displayed by the slot, otherwise by its element id.
+ */
+const checkOutOfPageDisplay = (assert, bySlot) => {
+    assert.timeout(1000);
+    const done = assert.async();
+    evalWrapper(redirects.getRedirect(name).content);
+    const { googletag } = window;
+    const element = addElement('oop-display');
+
+    const slot = googletag.defineOutOfPageSlot('/1234567/display', 'oop-display');
+    slot.addService(googletag.pubads());
+    googletag.pubads().addEventListener('slotRenderEnded', (event) => {
+        assert.strictEqual(event.slot, slot, 'slotRenderEnded is fired for the slot');
+        done();
+    });
+    googletag.enableServices();
+    googletag.display(bySlot ? slot : 'oop-display');
+
+    const iframe = document.getElementById(`google_ads_iframe_${slot.getId()}`);
+    assert.ok(iframe instanceof HTMLIFrameElement, 'the iframe of the slot is created');
+    assert.strictEqual(iframe.parentElement, element, 'the iframe is in the element of the slot');
+};
+
+test('defineOutOfPageSlot() with an element id, displayed by the id', (assert) => {
+    checkOutOfPageDisplay(assert, false);
+});
+
+test('defineOutOfPageSlot() with an element id, displayed by the slot', (assert) => {
+    checkOutOfPageDisplay(assert, true);
+});
+
+// Google's sample "Display an out-of-page ad":
+// https://googleads.github.io/google-publisher-tag-samples/display-out-of-page-ad/js/demo.html
+test('Google\'s out-of-page sample displays the slot of its element', (assert) => {
+    assert.timeout(1000);
+    const done = assert.async();
+    const steps = [];
+    const element = addElement('out-of-page-ad');
+    window.googletag = { cmd: [] };
+    window.googletag.cmd.push(() => {
+        const { googletag } = window;
+        googletag
+            .defineOutOfPageSlot('/6355419/Travel', 'out-of-page-ad')
+            .addService(googletag.pubads())
+            .setConfig({ targeting: { test: 'outofpage' } });
+        steps.push('defined');
+        googletag.pubads().addEventListener('slotRenderEnded', (event) => {
+            assert.strictEqual(event.slot.getSlotElementId(), 'out-of-page-ad', 'slotRenderEnded of the slot');
+            done();
+        });
+        googletag.enableServices();
+    });
+    window.googletag.cmd.push(() => {
+        window.googletag.display('out-of-page-ad');
+        steps.push('displayed');
+    });
+
+    evalWrapper(redirects.getRedirect(name).content);
+
+    assert.deepEqual(steps, ['defined', 'displayed'], 'both commands run to the end');
+    assert.strictEqual(
+        document.getElementById('google_ads_iframe_/6355419/Travel_1')?.parentElement,
+        element,
+        'the iframe of the slot is in the element',
+    );
+});
+
+test('defineOutOfPageSlot() without an element id generates one as GPT', (assert) => {
+    evalWrapper(redirects.getRedirect(name).content);
+    const { googletag } = window;
+    const plain = googletag.defineSlot('/1234567/plain', [300, 250]);
+
+    const path = '/1234567/fresh';
+    const generated = [
+        googletag.defineOutOfPageSlot(path),
+        googletag.defineOutOfPageSlot(path, undefined),
+        googletag.defineOutOfPageSlot(path, null),
+        googletag.defineOutOfPageSlot(path, ''),
+    ];
+    assert.deepEqual(
+        generated.map((slot) => slot?.getSlotElementId()),
+        [`gpt_unit_${path}_0`, `gpt_unit_${path}_1`, `gpt_unit_${path}_2`, `gpt_unit_${path}_3`],
+        'element ids are numbered by the slots of the path',
+    );
+    assert.strictEqual(new Set(generated).size, generated.length, 'each call gives another slot');
+    assert.notOk(generated.includes(plain), 'none of them is the slot of defineSlot() without an element id');
+    assert.notOk(
+        generated.includes(googletag.defineSlot('/1234567/plain2', [300, 250])),
+        'defineSlot() without an element id does not give one of them',
+    );
+
+    const usedPath = '/1234567/used';
+    googletag.defineSlot(usedPath, [300, 250], 'used-div');
+    assert.deepEqual(
+        [googletag.defineOutOfPageSlot(usedPath), googletag.defineOutOfPageSlot(usedPath)]
+            .map((slot) => slot?.getSlotElementId()),
+        [`gpt_unit_${usedPath}_1`, `gpt_unit_${usedPath}_2`],
+        'slots defined by defineSlot() are counted',
+    );
+});
+
+test('defineOutOfPageSlot() returns null for an element which already has a slot', (assert) => {
+    assert.timeout(1000);
+    const done = assert.async();
+    evalWrapper(redirects.getRedirect(name).content);
+    const { googletag } = window;
+    addElement('div-1');
+    addElement('div-2');
+    addElement('gpt_unit_/1234567/news_0');
+
+    const first = googletag.defineOutOfPageSlot('/1234567/first', 'div-1');
+    assert.strictEqual(googletag.defineOutOfPageSlot('/1234567/again', 'div-1'), null, 'second out-of-page slot');
+    assert.ok(document.getElementById('div-1'), 'the element is kept');
+    googletag.pubads().addEventListener('slotRenderEnded', (event) => {
+        assert.strictEqual(event.slot, first, 'slotRenderEnded is fired for the first slot');
+        done();
+    });
+    googletag.display('div-1');
+    assert.strictEqual(
+        document.getElementById(`google_ads_iframe_${first.getId()}`)?.parentElement,
+        document.getElementById('div-1'),
+        'display() of the element uses the first slot',
+    );
+
+    googletag.defineSlot('/1234567/slot', [300, 250], 'div-2');
+    assert.strictEqual(googletag.defineOutOfPageSlot('/1234567/oop', 'div-2'), null, 'slot of defineSlot()');
+    assert.ok(document.getElementById('div-2'), 'the element of the slot of defineSlot() is kept');
+
+    googletag.defineSlot('/1234567/sports', [300, 250], 'gpt_unit_/1234567/news_0');
+    assert.strictEqual(googletag.defineOutOfPageSlot('/1234567/news'), null, 'the generated element id is taken');
+    assert.ok(document.getElementById('gpt_unit_/1234567/news_0'), 'the element of the generated id is kept');
+
+    googletag.destroySlots();
+    const again = googletag.defineOutOfPageSlot('/1234567/again', 'div-1');
+    assert.notStrictEqual(again, null, 'after destroySlots() the element gets a slot');
+    assert.notStrictEqual(again, first, 'it is a new slot');
+    assert.strictEqual(again?.getAdUnitPath(), '/1234567/again', 'of the new path');
+});
+
+// Google's sample "Display a web interstitial ad":
+// https://googleads.github.io/google-publisher-tag-samples/display-web-interstitial-ad/js/demo.html
+test('Google\'s web interstitial sample skips the slot, as on a page without support of the format', (assert) => {
     const steps = [];
     window.googletag = { cmd: [] };
     window.googletag.cmd.push(() => {
         const { googletag } = window;
-        const slot = googletag.defineOutOfPageSlot('/1234567/rewarded', googletag.enums.OutOfPageFormat.REWARDED);
-        steps.push(['defined', typeof slot]);
-        slot.addService(googletag.pubads());
+        const interstitialSlot = googletag.defineOutOfPageSlot(
+            '/6355419/Travel/Europe/France/Paris',
+            googletag.enums.OutOfPageFormat.INTERSTITIAL,
+        );
+        steps.push(['defined', interstitialSlot]);
+        // Slot returns null if the page or device does not support interstitials.
+        if (interstitialSlot) {
+            interstitialSlot.addService(googletag.pubads());
+            steps.push(['loading']);
+        }
         googletag.enableServices();
-        googletag.display(slot);
-        steps.push(['displayed']);
+        steps.push(['enabled']);
     });
     window.googletag.cmd.push(() => {
         steps.push(['next command']);
@@ -320,9 +577,29 @@ test('defineOutOfPageSlot() with a format of OutOfPageFormat', (assert) => {
 
     assert.deepEqual(
         steps,
-        [['defined', 'object'], ['displayed'], ['next command']],
-        'the command runs to the end and the next one runs',
+        [['defined', null], ['enabled'], ['next command']],
+        'the slot is null, the statements after the block and the next command run',
     );
+});
+
+test('A command which uses the null slot of a format throws only inside the command', (assert) => {
+    const steps = [];
+    window.googletag = { cmd: [] };
+    window.googletag.cmd.push(() => {
+        const { googletag } = window;
+        steps.push('defining');
+        googletag
+            .defineOutOfPageSlot('/1234567/interstitial', googletag.enums.OutOfPageFormat.INTERSTITIAL)
+            .addService(googletag.pubads());
+        steps.push('not reached');
+    });
+    window.googletag.cmd.push(() => {
+        steps.push('next command');
+    });
+
+    evalWrapper(redirects.getRedirect(name).content);
+
+    assert.deepEqual(steps, ['defining', 'next command'], 'the command stops at addService(), the next one runs');
 });
 
 /**

@@ -59,6 +59,9 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
   `requestVideoBids()` calls its callback without an ad, so that video players which wait for it are started.
 - `googletagservices-gpt` redirect resource and scriptlet set `googletag.enums` and `googletag._loaded_`,
   as pages detect the mock by them [#591].
+- `googletag.defineOutOfPageSlot()` of `googletagservices-gpt` redirect resource and scriptlet returns `null`
+  for a format of `googletag.enums.OutOfPageFormat` which the mock does not support, e.g. a web interstitial
+  or an anchor ad, as GPT does on a page which does not support the format [#591].
 - `engines` in `package.json`: added the `node` requirement `>=22.23.5`,
   because Node.js 22.23.4 is the first version with the fix for
   CVE-2026-111497. This drops Node.js < 22.23.5 for package consumers and needs
@@ -79,6 +82,8 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
   which the page has queued before it is run, not calling `bidsBackHandler` of an object of another frame,
   calling `bidsBackHandler` before `requestBids()` returns, and `requestBids()` not returning a promise,
   nor empty bids of an auction with ad units.
+- Pages can display separate out-of-page slots by their div ids with the `googletagservices-gpt`
+  redirect resource and scriptlet [#591].
 
 ### Security
 
