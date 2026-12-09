@@ -354,9 +354,30 @@ export function GoogleTagServicesGpt(source) {
 
     const config = {};
 
+    /**
+     * Creates an enum of GPT. GPT's enums have the shape of TypeScript numeric enums, which map
+     * the names to their values and the values back to the names, e.g. `OutOfPageFormat[4] === 'REWARDED'`.
+     *
+     * @param {object} names Names of the enum mapped to their values.
+     * @returns {object} The enum.
+     */
+    const createEnum = (names) => {
+        const result = {};
+        const keys = Object.keys(names);
+        for (let i = 0; i < keys.length; i += 1) {
+            const key = keys[i];
+            result[key] = names[key];
+            result[names[key]] = key;
+        }
+        return result;
+    };
+
     const { googletag = {} } = window;
     const { cmd = [] } = googletag;
 
+    // Not documented, but set by GPT and checked by pages, see https://github.com/AdguardTeam/Scriptlets/issues/591
+    // eslint-disable-next-line no-underscore-dangle
+    googletag._loaded_ = true;
     googletag.apiReady = true;
     googletag.cmd = [];
     googletag.cmd.push = (a) => {
@@ -387,6 +408,30 @@ export function GoogleTagServicesGpt(source) {
         displaySlot(slotsById.get(id));
     };
     googletag.enableServices = noopFunc;
+    // The enums of GPT m202612070101 (the same in 202612040101), in its order
+    googletag.enums = {
+        OutOfPageFormat: createEnum({
+            REWARDED: 4,
+            TOP_ANCHOR: 2,
+            BOTTOM_ANCHOR: 3,
+            INTERSTITIAL: 5,
+            GAME_MANUAL_INTERSTITIAL: 7,
+            LEFT_SIDE_RAIL: 8,
+            RIGHT_SIDE_RAIL: 9,
+            AD_INTENTS: 6,
+            CONTENT_OVERLAY: 10,
+            MANAGED_REWARDED: 13,
+        }),
+        TrafficSource: createEnum({
+            PURCHASED: 1,
+            ORGANIC: 2,
+        }),
+        TagForAgeTreatment: createEnum({
+            UNSPECIFIED: 0,
+            CHILD: 1,
+            TEEN: 2,
+        }),
+    };
     googletag.getConfig = function (keys) {
         const configKeys = Array.isArray(keys) ? keys : [keys];
         const googleTagServicesConfig = {};

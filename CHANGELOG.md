@@ -57,6 +57,8 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
   detect ad blockers by them.
 - `prebid` redirect resource and scriptlet mock `pbjs.rp` of the Prebid wrapper of Magnite, whose
   `requestVideoBids()` calls its callback without an ad, so that video players which wait for it are started.
+- `googletagservices-gpt` redirect resource and scriptlet set `googletag.enums` and `googletag._loaded_`,
+  as pages detect the mock by them [#591].
 - `engines` in `package.json`: added the `node` requirement `>=22.23.5`,
   because Node.js 22.23.4 is the first version with the fix for
   CVE-2026-111497. This drops Node.js < 22.23.5 for package consumers and needs
@@ -82,6 +84,7 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 [#525]: https://github.com/AdguardTeam/Scriptlets/issues/525
 [#588]: https://github.com/AdguardTeam/Scriptlets/issues/588
+[#591]: https://github.com/AdguardTeam/Scriptlets/issues/591
 
 ## [2.6.0] - 2026-11-13
 

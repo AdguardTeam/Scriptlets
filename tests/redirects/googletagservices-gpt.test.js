@@ -199,3 +199,173 @@ test('Test pubads disableInitialLoad state', (assert) => {
     window.googletag.setConfig({ disableInitialLoad: 0 });
     assert.false(pubads.isInitialLoadDisabled(), 'disableInitialLoad state is boolean-coerced by setConfig()');
 });
+
+/**
+ * Own keys and values of `googletag.enums` of GPT m202612070101 (the same in 202612040101), in the order of
+ * `Object.entries()`, which lists the numeric keys first.
+ */
+const GPT_ENUMS = {
+    OutOfPageFormat: [
+        ['2', 'TOP_ANCHOR'],
+        ['3', 'BOTTOM_ANCHOR'],
+        ['4', 'REWARDED'],
+        ['5', 'INTERSTITIAL'],
+        ['6', 'AD_INTENTS'],
+        ['7', 'GAME_MANUAL_INTERSTITIAL'],
+        ['8', 'LEFT_SIDE_RAIL'],
+        ['9', 'RIGHT_SIDE_RAIL'],
+        ['10', 'CONTENT_OVERLAY'],
+        ['13', 'MANAGED_REWARDED'],
+        ['REWARDED', 4],
+        ['TOP_ANCHOR', 2],
+        ['BOTTOM_ANCHOR', 3],
+        ['INTERSTITIAL', 5],
+        ['GAME_MANUAL_INTERSTITIAL', 7],
+        ['LEFT_SIDE_RAIL', 8],
+        ['RIGHT_SIDE_RAIL', 9],
+        ['AD_INTENTS', 6],
+        ['CONTENT_OVERLAY', 10],
+        ['MANAGED_REWARDED', 13],
+    ],
+    TrafficSource: [
+        ['1', 'PURCHASED'],
+        ['2', 'ORGANIC'],
+        ['PURCHASED', 1],
+        ['ORGANIC', 2],
+    ],
+    TagForAgeTreatment: [
+        ['0', 'UNSPECIFIED'],
+        ['1', 'CHILD'],
+        ['2', 'TEEN'],
+        ['UNSPECIFIED', 0],
+        ['CHILD', 1],
+        ['TEEN', 2],
+    ],
+};
+
+test('googletag.enums and googletag._loaded_ are set as by GPT', (assert) => {
+    evalWrapper(redirects.getRedirect(name).content);
+
+    const { googletag } = window;
+    // eslint-disable-next-line no-underscore-dangle
+    assert.strictEqual(googletag._loaded_, true, '_loaded_ is true');
+    assert.deepEqual(Object.keys(googletag.enums), Object.keys(GPT_ENUMS), 'enums has the enums of GPT in its order');
+    Object.keys(GPT_ENUMS).forEach((enumName) => {
+        assert.deepEqual(
+            Object.entries(googletag.enums[enumName]),
+            GPT_ENUMS[enumName],
+            `${enumName} has the keys and values of GPT in its order`,
+        );
+    });
+    assert.strictEqual(googletag.enums.OutOfPageFormat.REWARDED, 4, 'REWARDED is 4');
+    assert.strictEqual(googletag.enums.OutOfPageFormat[4], 'REWARDED', '4 is REWARDED');
+});
+
+test('Checks of zeta-ai.io do not detect the mock', (assert) => {
+    const detected = [];
+    const detect = (reason) => {
+        detected.push(reason);
+    };
+    const seenInCallbacks = [];
+    const page = { cmd: [] };
+    window.googletag = page;
+
+    // Site code from AdguardTeam/Scriptlets#591 (zeta-ai.io):
+    // window.googletag?.cmd?.push(() => { window.googletag.enums || detect('surrogate') });
+    // window.googletag?._loaded_ === true || detect('gpt_noop');
+    window.googletag?.cmd?.push(() => {
+        // eslint-disable-next-line no-underscore-dangle
+        seenInCallbacks.push(['queued', typeof window.googletag.enums, window.googletag._loaded_]);
+        // eslint-disable-next-line no-unused-expressions
+        window.googletag.enums || detect('surrogate');
+    });
+
+    evalWrapper(redirects.getRedirect(name).content);
+
+    window.googletag?.cmd?.push(() => {
+        // eslint-disable-next-line no-underscore-dangle
+        seenInCallbacks.push(['pushed', typeof window.googletag.enums, window.googletag._loaded_]);
+        // eslint-disable-next-line no-unused-expressions
+        window.googletag.enums || detect('surrogate');
+    });
+    // eslint-disable-next-line no-underscore-dangle, no-unused-expressions
+    window.googletag?._loaded_ === true || detect('gpt_noop');
+
+    assert.strictEqual(window.googletag, page, 'googletag of the page is reused');
+    assert.deepEqual(
+        seenInCallbacks,
+        [['queued', 'object', true], ['pushed', 'object', true]],
+        'callbacks queued before and pushed after the mock see enums and _loaded_',
+    );
+    assert.deepEqual(detected, [], 'neither surrogate nor gpt_noop is detected');
+});
+
+test('defineOutOfPageSlot() with a format of OutOfPageFormat', (assert) => {
+    const steps = [];
+    window.googletag = { cmd: [] };
+    window.googletag.cmd.push(() => {
+        const { googletag } = window;
+        const slot = googletag.defineOutOfPageSlot('/1234567/rewarded', googletag.enums.OutOfPageFormat.REWARDED);
+        steps.push(['defined', typeof slot]);
+        slot.addService(googletag.pubads());
+        googletag.enableServices();
+        googletag.display(slot);
+        steps.push(['displayed']);
+    });
+    window.googletag.cmd.push(() => {
+        steps.push(['next command']);
+    });
+
+    evalWrapper(redirects.getRedirect(name).content);
+
+    assert.deepEqual(
+        steps,
+        [['defined', 'object'], ['displayed'], ['next command']],
+        'the command runs to the end and the next one runs',
+    );
+});
+
+/**
+ * Runs the `set-constant` rule of `googletag._loaded_` and the mock after it,
+ * and checks that the queue is run and the value of the rule is kept.
+ *
+ * @param {object} assert QUnit assert.
+ * @param {boolean} hasPageStub Whether the page creates `googletag` before the rule is run.
+ */
+const checkSetConstantLoaded = (assert, hasPageStub) => {
+    let ran = false;
+    if (hasPageStub) {
+        window.googletag = { cmd: [] };
+    }
+    evalWrapper(window.scriptlets.invoke({ name: 'set-constant', args: ['googletag._loaded_', 'true'] }));
+    window.googletag = window.googletag || { cmd: [] };
+    window.googletag.cmd.push(() => {
+        ran = true;
+    });
+
+    evalWrapper(redirects.getRedirect(name).content);
+
+    assert.true(ran, 'the queued command is run');
+    // eslint-disable-next-line no-underscore-dangle
+    assert.strictEqual(window.googletag._loaded_, true, '_loaded_ is true');
+    assert.strictEqual(typeof window.googletag.enums, 'object', 'enums is set');
+
+    clearGlobalProps('googletag');
+    assert.strictEqual(
+        Object.getOwnPropertyDescriptor(window, 'googletag'),
+        undefined,
+        'googletag is removed, also if the rule has trapped it, so that next tests are not affected',
+    );
+};
+
+// zeta-ai.io#%#//scriptlet('set-constant', 'googletag._loaded_', 'true')
+// from AdGuard Base filter (https://filters.adtidy.org/extension/chromium/filters/2.txt),
+// and the same rule for other sites, e.g. exceldestek.com in AdGuard Popups filter
+// (https://filters.adtidy.org/extension/chromium/filters/19.txt) and AdGuard Annoyances filter (14.txt)
+test('set-constant googletag._loaded_ before the mock, googletag created by the page first', (assert) => {
+    checkSetConstantLoaded(assert, true);
+});
+
+test('set-constant googletag._loaded_ before the mock, googletag created by the page later', (assert) => {
+    checkSetConstantLoaded(assert, false);
+});
