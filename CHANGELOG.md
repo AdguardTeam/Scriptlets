@@ -14,6 +14,20 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ### Added
 
+### Changed
+
+### Deprecated
+
+### Removed
+
+### Fixed
+
+### Security
+
+## [3.0.0] - 2026-12-10
+
+### Added
+
 - Support of all predefined values of `set-cookie`, e.g. `necessary`, `declined` or `essential`,
   in `set-local-storage-item` and `set-session-storage-item` scriptlets [#572].
 - Support of negative integers down to `-32767`, e.g. `-1`, in `set-cookie`, `set-cookie-reload`,
@@ -73,10 +87,6 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
   a major release.
 - `@adguard/agtree` in `package.json`: updated to `5.0.0`.
 
-### Deprecated
-
-### Removed
-
 ### Fixed
 
 - Integers are set as given in the rule, e.g. `00`, `0010000` or `-0`, by `set-cookie`, `set-cookie-reload`,
@@ -92,11 +102,6 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
   which the page has queued before it is run, not calling `bidsBackHandler` of an object of another frame,
   calling `bidsBackHandler` before `requestBids()` returns, and `requestBids()` not returning a promise,
   nor empty bids of an auction with ad units.
-
-### Security
-
-[#525]: https://github.com/AdguardTeam/Scriptlets/issues/525
-[#588]: https://github.com/AdguardTeam/Scriptlets/issues/588
 
 ## [2.6.0] - 2026-11-13
 
@@ -1497,7 +1502,8 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 [Trusted Types API]: https://developer.mozilla.org/docs/Web/API/Trusted_Types_API
 
-[Unreleased]: https://github.com/AdguardTeam/Scriptlets/compare/v2.6.0...HEAD
+[Unreleased]: https://github.com/AdguardTeam/Scriptlets/compare/v3.0.0...HEAD
+[3.0.0]: https://github.com/AdguardTeam/Scriptlets/compare/v2.6.0...v3.0.0
 [2.6.0]: https://github.com/AdguardTeam/Scriptlets/compare/v2.5.1...v2.6.0
 [2.5.1]: https://github.com/AdguardTeam/Scriptlets/compare/v2.5.0...v2.5.1
 [2.5.1-beta.1]: https://github.com/AdguardTeam/Scriptlets/compare/v2.5.1-beta.0...v2.5.1-beta.1
@@ -1562,3 +1568,6 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 [#582]: https://github.com/AdguardTeam/Scriptlets/issues/582
 [#585]: https://github.com/AdguardTeam/Scriptlets/issues/585
 [#590]: https://github.com/AdguardTeam/Scriptlets/issues/590
+
+[#525]: https://github.com/AdguardTeam/Scriptlets/issues/525
+[#588]: https://github.com/AdguardTeam/Scriptlets/issues/588
