@@ -750,6 +750,22 @@ Project-specific rules:
     loses only its own effects, e.g. a callback of `getVisitorId`, which is accepted there; a mock whose
     commands do more, e.g. send a request as `cxense` does, has to weigh what a missed command loses.
 
+27. Values which the non-trusted cookie and storage scriptlets, i.e. `set-cookie`,
+    `set-cookie-reload`, `set-local-storage-item` and `set-session-storage-item`,
+    accept MUST be defined only in `getLimitedValue()` in
+    `src/helpers/limited-value-utils.ts`. A new value is added there once, for
+    both targets unless it can be written only to storage, with a case in
+    `tests/helpers/limited-value-utils.spec.ts`, and documented in the JSDoc of
+    `set-cookie`, or in the JSDoc of both storage scriptlets if it is
+    storage-only. The other scriptlets link to `set-cookie` instead of
+    repeating the list. The keyword lists in `getLimitedValue()` are kept
+    sorted alphabetically.
+
+    **Rationale**: Separate lists of cookie and storage values diverged, so
+    values such as `necessary` were accepted for cookies but rejected for
+    storage, see [#572](https://github.com/AdguardTeam/Scriptlets/issues/572).
+    Sorted lists make it easy to find a value and not to add it twice.
+
 ### III. Testing discipline
 
 - **QUnit tests** (`tests/scriptlets/`, `tests/redirects/`,

@@ -193,6 +193,163 @@ if (isSafariBrowser()) {
         clearStorageItem(cName);
     });
 
+    // Values which were allowed only for set-cookie before
+    // https://github.com/AdguardTeam/Scriptlets/issues/572
+    const cookieKeywordValues = [
+        'necessary',
+        'NeCeSsArY',
+        'declined',
+        'Essential',
+        'deny',
+        'required',
+        't',
+        'Y',
+        'ok',
+        'notaccepted',
+        'allow',
+        'disallow',
+        'enable',
+        'enabled',
+        'disable',
+        'disabled',
+        'hide',
+        'hidden',
+        'nonessential',
+        'checked',
+        'unchecked',
+        'mandatory',
+        'ALL',
+        // the same as in uBO
+        'approved',
+        'Dismissed',
+        'functional',
+        'granted',
+        'done',
+        'decline',
+        'closed',
+        'agree',
+    ];
+
+    test.each('Set sessionStorage key with value allowed in set-cookie', cookieKeywordValues, (assert, value) => {
+        const itemName = `__test-item_cookie_keyword_${value}`;
+        runScriptlet(name, [itemName, value]);
+        assert.strictEqual(window.hit, 'FIRED', 'Hit was fired');
+        assert.strictEqual(window.sessionStorage.getItem(itemName), value, 'sessionStorage item has been set as given');
+        clearStorageItem(itemName);
+    });
+
+    test('Set sessionStorage key with null and undefined in any case, and integer', (assert) => {
+        const values = [
+            ['NULL', 'NULL'],
+            ['Undefined', 'Undefined'],
+            // integers are stored as given, e.g. with leading zeros
+            ['0007', '0007'],
+            ['00', '00'],
+            ['32767', '32767'],
+            ['-1', '-1'],
+            ['-32767', '-32767'],
+            ['-01', '-01'],
+            ['-0', '-0'],
+        ];
+        values.forEach(([value, expected]) => {
+            const itemName = `__test-item_value_${value}`;
+            runScriptlet(name, [itemName, value]);
+            assert.strictEqual(window.hit, 'FIRED', `Hit was fired for '${value}'`);
+            assert.strictEqual(
+                window.sessionStorage.getItem(itemName),
+                expected,
+                `sessionStorage item has been set for '${value}'`,
+            );
+            clearStorageItem(itemName);
+            clearGlobalProps('hit');
+        });
+    });
+
+    test('Pass integer to setItem() of sessionStorage as given, as a string', (assert) => {
+        const itemName = '__test-item_integer_type';
+        const nativeSetItem = Storage.prototype.setItem;
+        const setItemArgs = [];
+        Storage.prototype.setItem = function setItem(key, value) {
+            if (key === itemName) {
+                setItemArgs.push(value);
+            }
+            return nativeSetItem.call(this, key, value);
+        };
+        try {
+            runScriptlet(name, [itemName, '0007']);
+        } finally {
+            Storage.prototype.setItem = nativeSetItem;
+        }
+        assert.strictEqual(window.hit, 'FIRED', 'Hit was fired');
+        assert.deepEqual(setItemArgs, ['0007'], 'setItem() has been called with the string as given');
+        clearStorageItem(itemName);
+    });
+
+    // Literals and values in double quotes are stored as given, as in uBO
+    const literalValues = [
+        '[]',
+        '{}',
+        '""',
+        '"no"',
+        '"Denied"',
+        '"1"',
+        '"00"',
+        '"null"',
+        '"[]"',
+    ];
+
+    test.each('Set sessionStorage key with literal or value in double quotes', literalValues, (assert, value) => {
+        const itemName = `__test-item_literal_${literalValues.indexOf(value)}`;
+        runScriptlet(name, [itemName, value]);
+        assert.strictEqual(window.hit, 'FIRED', 'Hit was fired');
+        assert.strictEqual(window.sessionStorage.getItem(itemName), value, 'sessionStorage item has been set as given');
+        clearStorageItem(itemName);
+    });
+
+    test('Do not set sessionStorage key with invalid value in double quotes', (assert) => {
+        ['"emptyArr"', '"32768"', '"""', '"no', '""no""'].forEach((value, index) => {
+            const itemName = `__test-item_invalid_quoted_${index}`;
+            runScriptlet(name, [itemName, value]);
+            assert.strictEqual(window.hit, undefined, `Hit was not fired for '${value}'`);
+            assert.strictEqual(
+                window.sessionStorage.getItem(itemName),
+                null,
+                `sessionStorage item has not been set for '${value}'`,
+            );
+            clearStorageItem(itemName);
+        });
+    });
+
+    test('Do not remove nor overwrite sessionStorage item with $REMOVE$ in other case or in quotes', (assert) => {
+        const itemName = '__test-item_remove_other_case';
+        const initialValue = 'initial';
+        ['$REMOVE$', '$Remove$', '"$remove$"'].forEach((value) => {
+            sessionStorage.setItem(itemName, initialValue);
+            runScriptlet(name, [itemName, value]);
+            assert.strictEqual(window.hit, undefined, `Hit was not fired for '${value}'`);
+            assert.strictEqual(
+                window.sessionStorage.getItem(itemName),
+                initialValue,
+                `sessionStorage item has been neither removed nor overwritten by '${value}'`,
+            );
+        });
+        clearStorageItem(itemName);
+    });
+
+    test('Do not set sessionStorage key with invalid negative integer', (assert) => {
+        ['-32768', '--1', '-1.5', '- 1'].forEach((value, index) => {
+            const itemName = `__test-item_invalid_negative_${index}`;
+            runScriptlet(name, [itemName, value]);
+            assert.strictEqual(window.hit, undefined, `Hit was not fired for '${value}'`);
+            assert.strictEqual(
+                window.sessionStorage.getItem(itemName),
+                null,
+                `sessionStorage item has not been set for '${value}'`,
+            );
+            clearStorageItem(itemName);
+        });
+    });
+
     test('Set sessionStorage key with invalid value', (assert) => {
         let cName = '__test-item_arrayItem';
         let cValue = '["item"]';
