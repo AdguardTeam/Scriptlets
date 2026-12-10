@@ -1,9 +1,14 @@
-import { clearGlobalProps, getRedirectsInstance, evalWrapper } from '../helpers';
+import {
+    clearGlobalProps,
+    getRedirectsInstance,
+    evalWrapper,
+    sleep,
+} from '../helpers';
 
 const { test, module } = QUnit;
 const name = 'googletagservices-gpt';
 
-const changingProps = ['googletag'];
+const changingProps = ['googletag', '__debug'];
 
 const addedElements = [];
 
@@ -645,4 +650,978 @@ test('set-constant googletag._loaded_ before the mock, googletag created by the 
 
 test('set-constant googletag._loaded_ before the mock, googletag created by the page later', (assert) => {
     checkSetConstantLoaded(assert, false);
+});
+
+const REWARDED_PATH = '/1234567/rewarded';
+
+const GPT_EVENTS = [
+    'rewardedSlotReady',
+    'rewardedSlotGranted',
+    'rewardedSlotVideoCompleted',
+    'rewardedSlotClosed',
+    'slotRenderEnded',
+    'slotRequested',
+    'slotResponseReceived',
+    'slotOnload',
+    'impressionViewable',
+];
+
+/**
+ * Adds a listener of each event of the mock to `pubads()`, which records the events.
+ *
+ * @param {object} googletag The mock.
+ * @returns {Array<{name: string, event: object}>} The events, in the order in which they are fired.
+ */
+const recordEvents = (googletag) => {
+    const log = [];
+    GPT_EVENTS.forEach((eventName) => {
+        googletag.pubads().addEventListener(eventName, (event) => {
+            log.push({ name: eventName, event });
+        });
+    });
+    return log;
+};
+
+/**
+ * Returns the names of the recorded events.
+ *
+ * @param {Array<{name: string, event: object}>} log Recorded events.
+ * @returns {string[]} Names of the events.
+ */
+const namesOf = (log) => log.map((entry) => entry.name);
+
+/**
+ * Waits for the events of the mock, both the ones deferred by a timer, i.e. of rewarded slots,
+ * and the ones deferred by an animation frame, i.e. of slots with an element.
+ */
+const waitForEvents = async () => {
+    await sleep(0);
+    await new Promise((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(resolve));
+    });
+    await sleep(0);
+};
+
+/**
+ * Counts the elements of the page, without the ones of the QUnit report, which grows during a test.
+ *
+ * @returns {number} Number of the elements.
+ */
+const countPageElements = () => {
+    return Array.from(document.querySelectorAll('*')).filter((element) => !element.closest('#qunit')).length;
+};
+
+/**
+ * Replaces `setTimeout()` until `restore()` is called, so that the reward of a rewarded ad, which the mock grants
+ * after 5 s by default, is granted without waiting: a timer of at least 1 s is run at once, or kept until `runHeld()`
+ * is called if `holdLong` is set. The delays of all timers are recorded in `delays`.
+ *
+ * @param {boolean} [holdLong] Whether timers of at least 1 s are kept until `runHeld()`.
+ * @returns {{delays: number[], runHeld: Function, restore: Function}} The stub.
+ */
+const stubRewardClock = (holdLong = false) => {
+    const nativeSetTimeout = window.setTimeout;
+    const delays = [];
+    const held = [];
+    window.setTimeout = (callback, delay, ...args) => {
+        delays.push(delay);
+        if (delay >= 1000) {
+            if (holdLong) {
+                held.push(callback);
+                return 0;
+            }
+            return nativeSetTimeout(callback, 0, ...args);
+        }
+        return nativeSetTimeout(callback, delay, ...args);
+    };
+    return {
+        delays,
+        runHeld: () => held.splice(0).forEach((callback) => callback()),
+        restore: () => {
+            window.setTimeout = nativeSetTimeout;
+        },
+    };
+};
+
+/**
+ * Defines a rewarded slot.
+ *
+ * @param {object} googletag The mock.
+ * @param {string} [path] Ad unit path of the slot.
+ * @returns {object|null} The slot.
+ */
+const defineRewarded = (googletag, path = REWARDED_PATH) => {
+    return googletag.defineOutOfPageSlot(path, googletag.enums.OutOfPageFormat.REWARDED);
+};
+
+/**
+ * Displays a rewarded slot, waits for its ready event and calls `makeRewardedVisible()` of it.
+ *
+ * @param {object} googletag The mock.
+ * @param {Array<{name: string, event: object}>} log Recorded events.
+ * @param {{delays: number[]}} clock Stub of `setTimeout()`.
+ * @returns {Promise<number[]>} Delays of the timers which `makeRewardedVisible()` has set.
+ */
+const showRewarded = async (googletag, log, clock) => {
+    const slot = defineRewarded(googletag);
+    googletag.display(slot);
+    await waitForEvents();
+    const count = clock.delays.length;
+    log.find((entry) => entry.name === 'rewardedSlotReady' && entry.event.slot === slot)?.event.makeRewardedVisible();
+    return clock.delays.slice(count);
+};
+
+test('defineOutOfPageSlot() with REWARDED gives a slot with a generated element id, without an element', (assert) => {
+    evalWrapper(redirects.getRedirect(name).content);
+    const { googletag } = window;
+    const elementCount = countPageElements();
+
+    const first = defineRewarded(googletag);
+    const second = defineRewarded(googletag);
+    assert.strictEqual(first?.getSlotElementId(), `gpt_unit_${REWARDED_PATH}_0`, 'element id of the first slot');
+    assert.strictEqual(second?.getSlotElementId(), `gpt_unit_${REWARDED_PATH}_1`, 'element id of the second slot');
+    assert.strictEqual(first?.getAdUnitPath(), REWARDED_PATH, 'ad unit path of the slot');
+    assert.notStrictEqual(first, second, 'each call gives another slot');
+    assert.strictEqual(document.getElementById(first.getSlotElementId()), null, 'no element of the slot is created');
+    assert.strictEqual(countPageElements(), elementCount, 'no element is added');
+
+    const { REWARDED } = googletag.enums.OutOfPageFormat;
+    assert.strictEqual(googletag.defineOutOfPageSlot('', REWARDED), null, 'empty path gives null');
+    assert.strictEqual(googletag.defineOutOfPageSlot(123, REWARDED), null, 'path which is not a string gives null');
+
+    googletag.defineSlot('/1234567/sports', [300, 250], 'gpt_unit_/1234567/taken_0');
+    assert.strictEqual(defineRewarded(googletag, '/1234567/taken'), null, 'the generated element id is taken');
+});
+
+/**
+ * Displays a rewarded slot and checks that `rewardedSlotReady` is fired once after `display()`,
+ * with the slot itself, and nothing else; then displays and refreshes it again,
+ * which fires nothing more.
+ *
+ * @param {object} assert QUnit assert.
+ * @param {boolean} bySlot Whether the slot is displayed by the slot, otherwise by its element id.
+ */
+const checkRewardedReady = async (assert, bySlot) => {
+    evalWrapper(redirects.getRedirect(name).content);
+    const { googletag } = window;
+    const log = recordEvents(googletag);
+    const elementCount = countPageElements();
+
+    // the order of zeta-ai.io: display(), then refresh()
+    const slot = defineRewarded(googletag);
+    slot.addService(googletag.pubads());
+    googletag.enableServices();
+    googletag.display(bySlot ? slot : slot.getSlotElementId());
+    googletag.pubads().refresh([slot]);
+    assert.deepEqual(namesOf(log), [], 'no event is fired during display()');
+
+    await waitForEvents();
+    assert.deepEqual(namesOf(log), ['rewardedSlotReady'], 'only rewardedSlotReady is fired');
+    const { event } = log[0];
+    // the handlers of emojipedia.org and zeta-ai.io compare the slot of the event with their slot
+    assert.strictEqual(event.slot, slot, 'the event has the slot itself');
+    assert.strictEqual(typeof event.makeRewardedVisible, 'function', 'the event has makeRewardedVisible()');
+    assert.strictEqual(countPageElements(), elementCount, 'no element is added');
+
+    googletag.display(slot);
+    googletag.display(slot.getSlotElementId());
+    googletag.pubads().refresh([slot]);
+    googletag.pubads().refresh();
+    await waitForEvents();
+    assert.deepEqual(namesOf(log), ['rewardedSlotReady'], 'another display() or refresh() fires nothing');
+};
+
+// The rewarded code of emojipedia.org and zeta-ai.io, AdguardTeam/Scriptlets#591
+test('A rewarded slot displayed by the slot fires rewardedSlotReady once', async (assert) => {
+    await checkRewardedReady(assert, true);
+});
+
+test('A rewarded slot displayed by its element id fires rewardedSlotReady once', async (assert) => {
+    await checkRewardedReady(assert, false);
+});
+
+test('A rewarded slot displayed after refresh() fires rewardedSlotReady once', async (assert) => {
+    evalWrapper(redirects.getRedirect(name).content);
+    const { googletag } = window;
+    const log = recordEvents(googletag);
+
+    // the order of emojipedia.org: refresh(), then display()
+    const slot = defineRewarded(googletag);
+    googletag.pubads().refresh([slot]);
+    await waitForEvents();
+    assert.deepEqual(namesOf(log), [], 'refresh() of a slot which is not displayed fires nothing');
+    googletag.display(slot);
+    await waitForEvents();
+    assert.deepEqual(namesOf(log), ['rewardedSlotReady'], 'display() fires rewardedSlotReady');
+});
+
+// The rewarded code of zeta-ai.io, AdguardTeam/Scriptlets#591: it clears its flag right after
+// makeRewardedVisible(), and its listener of rewardedSlotGranted sets it
+test('makeRewardedVisible() grants the reward after it returns, once', async (assert) => {
+    // the reward is granted after 5 s, which the test does not wait for
+    const clock = stubRewardClock();
+    try {
+        evalWrapper(redirects.getRedirect(name).content);
+        const { googletag } = window;
+        const log = recordEvents(googletag);
+        let granted = true;
+        googletag.pubads().addEventListener('rewardedSlotGranted', () => {
+            granted = true;
+        });
+
+        const slot = defineRewarded(googletag);
+        googletag.display(slot);
+        await waitForEvents();
+        const { event: readyEvent } = log[0];
+
+        assert.true(readyEvent.makeRewardedVisible(), 'the first call returns true');
+        granted = false;
+        assert.deepEqual(namesOf(log), ['rewardedSlotReady'], 'no listener is called during the call');
+        assert.false(readyEvent.makeRewardedVisible(), 'a second call returns false');
+
+        await waitForEvents();
+        assert.deepEqual(
+            namesOf(log),
+            ['rewardedSlotReady', 'rewardedSlotGranted', 'rewardedSlotVideoCompleted', 'rewardedSlotClosed'],
+            'the reward is granted, the video is completed, and the ad is closed, once',
+        );
+        assert.true(granted, 'the flag which the page has cleared after the call is set by the grant');
+
+        const grantedEvent = log[1].event;
+        assert.deepEqual(
+            Object.keys(grantedEvent),
+            ['slot', 'payload'],
+            'rewardedSlotGranted has a slot and a payload',
+        );
+        assert.strictEqual(grantedEvent.slot, slot, 'rewardedSlotGranted has the slot itself');
+        assert.strictEqual(grantedEvent.payload, null, 'the payload is null');
+        [log[2], log[3]].forEach(({ name: eventName, event }) => {
+            assert.deepEqual(Object.keys(event), ['slot'], `${eventName} has only the slot`);
+            assert.strictEqual(event.slot, slot, `${eventName} has the slot itself`);
+        });
+
+        assert.false(readyEvent.makeRewardedVisible(), 'a call after the ad is closed returns false');
+        await waitForEvents();
+        assert.strictEqual(log.length, 4, 'and fires nothing');
+    } finally {
+        clock.restore();
+    }
+});
+
+test('Without makeRewardedVisible() the reward is not granted', async (assert) => {
+    evalWrapper(redirects.getRedirect(name).content);
+    const { googletag } = window;
+    const log = recordEvents(googletag);
+
+    googletag.display(defineRewarded(googletag));
+    await waitForEvents();
+    await sleep(50);
+    assert.deepEqual(namesOf(log), ['rewardedSlotReady'], 'neither the grant nor the close is fired');
+});
+
+test('Rewarded events are fired by a timer, which is not paused with animation frames', async (assert) => {
+    // the reward is granted after 5 s, which the test does not wait for
+    const clock = stubRewardClock();
+    try {
+        evalWrapper(redirects.getRedirect(name).content);
+        const { googletag } = window;
+        const log = recordEvents(googletag);
+        addElement('plain-slot');
+        const plain = googletag.defineSlot('/1234567/plain', [300, 250], 'plain-slot');
+
+        const nativeRequestAnimationFrame = window.requestAnimationFrame;
+        let frameRequests = 0;
+        try {
+            window.requestAnimationFrame = () => {
+                frameRequests += 1;
+                return 0;
+            };
+            googletag.display(defineRewarded(googletag));
+            googletag.display(plain);
+            await sleep(20);
+            assert.deepEqual(namesOf(log), ['rewardedSlotReady'], 'rewardedSlotReady is fired');
+            assert.true(log[0]?.event.makeRewardedVisible(), 'makeRewardedVisible() returns true');
+            await sleep(20);
+            assert.deepEqual(
+                namesOf(log),
+                ['rewardedSlotReady', 'rewardedSlotGranted', 'rewardedSlotVideoCompleted', 'rewardedSlotClosed'],
+                'the grant and the close are fired',
+            );
+            assert.true(frameRequests > 0, 'the events of a slot with an element wait for an animation frame');
+        } finally {
+            window.requestAnimationFrame = nativeRequestAnimationFrame;
+        }
+    } finally {
+        clock.restore();
+    }
+});
+
+test('An error of a listener stops neither the other listeners nor the next event', async (assert) => {
+    // the reward is granted after 5 s, which the test does not wait for
+    const clock = stubRewardClock();
+    try {
+        evalWrapper(redirects.getRedirect(name).content);
+        const { googletag } = window;
+        const thrown = [];
+        GPT_EVENTS.forEach((eventName) => {
+            googletag.pubads().addEventListener(eventName, () => {
+                thrown.push(eventName);
+                throw new Error(`error of a listener of ${eventName}`);
+            });
+        });
+        const log = recordEvents(googletag);
+        addElement('plain-slot');
+        const plain = googletag.defineSlot('/1234567/plain', [300, 250], 'plain-slot');
+
+        const nativeOnError = window.onerror;
+        const uncaught = [];
+        try {
+            window.onerror = (message) => {
+                uncaught.push(message);
+                return true;
+            };
+            googletag.display(plain);
+            googletag.display(defineRewarded(googletag));
+            await waitForEvents();
+            log.find((entry) => entry.name === 'rewardedSlotReady')?.event.makeRewardedVisible();
+            await waitForEvents();
+        } finally {
+            window.onerror = nativeOnError;
+        }
+        assert.deepEqual(namesOf(log).sort(), [...GPT_EVENTS].sort(), 'the next listener of each event is called');
+        assert.deepEqual(thrown.sort(), [...GPT_EVENTS].sort(), 'each throwing listener is called');
+        assert.deepEqual(
+            namesOf(log).filter((eventName) => eventName.startsWith('rewarded')),
+            ['rewardedSlotReady', 'rewardedSlotGranted', 'rewardedSlotVideoCompleted', 'rewardedSlotClosed'],
+            'the rewarded events follow a throwing listener of the grant',
+        );
+        assert.deepEqual(uncaught, [], 'no error is uncaught on the page');
+    } finally {
+        clock.restore();
+    }
+});
+
+test('Listeners are called directly, with the event as the only argument', async (assert) => {
+    evalWrapper(redirects.getRedirect(name).content);
+    const { googletag } = window;
+    const calls = [];
+    const ownMethods = [];
+    // test files are modules, so the listener is strict code, and `this` is not replaced by `window`
+    const listener = function listener(...args) {
+        calls.push({ thisArg: this, count: args.length, name: args[0].makeRewardedVisible ? 'ready' : 'render' });
+    };
+    listener.apply = () => {
+        ownMethods.push('apply');
+    };
+    listener.call = () => {
+        ownMethods.push('call');
+    };
+    googletag.pubads().addEventListener('rewardedSlotReady', listener);
+    googletag.pubads().addEventListener('slotRenderEnded', listener);
+    addElement('plain-slot');
+
+    googletag.display(googletag.defineSlot('/1234567/plain', [300, 250], 'plain-slot'));
+    googletag.display(defineRewarded(googletag));
+    await waitForEvents();
+
+    assert.deepEqual(
+        calls.sort((a, b) => a.name.localeCompare(b.name)),
+        [{ thisArg: undefined, count: 1, name: 'ready' }, { thisArg: undefined, count: 1, name: 'render' }],
+        'without a receiver and with one argument',
+    );
+    assert.deepEqual(ownMethods, [], 'own apply() and call() of the listener are not used');
+});
+
+test('A rewarded slot does not use an element of its generated id', async (assert) => {
+    evalWrapper(redirects.getRedirect(name).content);
+    const { googletag } = window;
+    const log = recordEvents(googletag);
+    const element = addElement(`gpt_unit_${REWARDED_PATH}_0`);
+    element.textContent = 'content of the page';
+    const iframeCount = document.querySelectorAll('iframe').length;
+
+    const slot = defineRewarded(googletag);
+    assert.strictEqual(slot?.getSlotElementId(), element.id, 'the slot has the id of the element');
+    googletag.display(slot);
+    googletag.display(element.id);
+    await waitForEvents();
+    googletag.display(slot);
+    googletag.display(element.id);
+    await waitForEvents();
+
+    assert.strictEqual(element.innerHTML, 'content of the page', 'the content of the element is kept');
+    assert.strictEqual(document.querySelectorAll('iframe').length, iframeCount, 'no iframe is added');
+    assert.deepEqual(namesOf(log), ['rewardedSlotReady'], 'only rewardedSlotReady is fired, once');
+});
+
+/**
+ * Checks that a rewarded slot displayed while the initial load is disabled is started only by `refresh()`, once.
+ *
+ * @param {object} assert QUnit assert.
+ * @param {Function} disableInitialLoad Disables the initial load.
+ * @param {boolean} withSlots Whether `refresh()` is called with the slot, otherwise without slots.
+ */
+const checkRewardedInitialLoadDisabled = async (assert, disableInitialLoad, withSlots) => {
+    evalWrapper(redirects.getRedirect(name).content);
+    const { googletag } = window;
+    const log = recordEvents(googletag);
+    disableInitialLoad(googletag);
+
+    const slot = defineRewarded(googletag);
+    const other = defineRewarded(googletag, '/1234567/other');
+    googletag.display(slot);
+    googletag.display(slot);
+    await waitForEvents();
+    assert.deepEqual(namesOf(log), [], 'display() fires nothing');
+
+    googletag.pubads().refresh([other]);
+    await waitForEvents();
+    assert.deepEqual(namesOf(log), [], 'refresh() of another slot fires nothing');
+
+    googletag.pubads().refresh(withSlots ? [slot] : undefined);
+    await waitForEvents();
+    assert.deepEqual(namesOf(log), ['rewardedSlotReady'], 'refresh() fires rewardedSlotReady');
+    assert.strictEqual(log[0].event.slot, slot, 'of the slot');
+
+    googletag.pubads().refresh([slot]);
+    googletag.pubads().refresh();
+    googletag.display(slot);
+    await waitForEvents();
+    assert.deepEqual(namesOf(log), ['rewardedSlotReady'], 'the next refresh() and display() fire nothing');
+};
+
+test('disableInitialLoad by setConfig(): a rewarded slot is started by refresh() with the slot', async (assert) => {
+    await checkRewardedInitialLoadDisabled(assert, (googletag) => {
+        googletag.setConfig({ disableInitialLoad: true });
+    }, true);
+});
+
+test('disableInitialLoad by pubads(): a rewarded slot is started by refresh() without slots', async (assert) => {
+    await checkRewardedInitialLoadDisabled(assert, (googletag) => {
+        googletag.pubads().disableInitialLoad();
+    }, false);
+});
+
+test('destroySlots() with slots destroys only the given slots', async (assert) => {
+    evalWrapper(redirects.getRedirect(name).content);
+    const { googletag } = window;
+    const log = recordEvents(googletag);
+    addElement('div-a');
+    addElement('div-b');
+    const a = googletag.defineSlot('/1234567/a', [300, 250], 'div-a');
+    googletag.defineSlot('/1234567/b', [300, 250], 'div-b');
+    const rewarded = defineRewarded(googletag);
+    const readProperties = [];
+    const pageValue = new Proxy({}, {
+        get(target, property) {
+            readProperties.push(property);
+            return () => 'div-b';
+        },
+    });
+
+    googletag.destroySlots([rewarded, pageValue, 'div-b', null]);
+    assert.deepEqual(readProperties, [], 'no property of a value which is not a slot is read');
+    googletag.display(rewarded);
+    googletag.display('div-a');
+    await waitForEvents();
+    assert.strictEqual(
+        document.querySelector('#div-a > iframe')?.id,
+        `google_ads_iframe_${a.getId()}`,
+        'a slot defined before is displayed by its element id',
+    );
+    assert.notOk(namesOf(log).includes('rewardedSlotReady'), 'the destroyed rewarded slot is not displayed');
+
+    assert.strictEqual(googletag.defineOutOfPageSlot('/1234567/x', 'div-a'), null, 'div-a has a slot');
+    googletag.destroySlots([a]);
+    const again = googletag.defineOutOfPageSlot('/1234567/x', 'div-a');
+    assert.ok(again && again !== a, 'the element id of a destroyed slot is free for a new slot');
+    assert.strictEqual(googletag.defineOutOfPageSlot('/1234567/x', 'div-b'), null, 'div-b still has its slot');
+
+    googletag.destroySlots([]);
+    assert.strictEqual(googletag.defineOutOfPageSlot('/1234567/x', 'div-b'), null, '[] destroys nothing');
+    googletag.destroySlots();
+    assert.ok(googletag.defineOutOfPageSlot('/1234567/x', 'div-b'), 'no argument destroys all slots');
+});
+
+test('destroySlots() cancels the events of a rewarded slot which are not fired yet', async (assert) => {
+    // the reward is granted after 5 s, which the test does not wait for
+    const clock = stubRewardClock();
+    try {
+        evalWrapper(redirects.getRedirect(name).content);
+        const { googletag } = window;
+        // a listener which destroys the slot does not stop the next listeners of that event
+        let destroyedInListener = null;
+        googletag.pubads().addEventListener('rewardedSlotReady', (event) => {
+            if (event.slot === destroyedInListener) {
+                googletag.destroySlots([event.slot]);
+            }
+        });
+        const log = recordEvents(googletag);
+        const eventsOf = (slot) => namesOf(log.filter((entry) => entry.event.slot === slot));
+
+        const displayedAndDestroyed = defineRewarded(googletag);
+        googletag.display(displayedAndDestroyed);
+        googletag.destroySlots([displayedAndDestroyed]);
+
+        const displayedAndAllDestroyed = defineRewarded(googletag);
+        googletag.display(displayedAndAllDestroyed);
+        googletag.destroySlots();
+        await waitForEvents();
+        assert.deepEqual(eventsOf(displayedAndDestroyed), [], 'destroySlots([slot]) after display() fires nothing');
+        assert.deepEqual(eventsOf(displayedAndAllDestroyed), [], 'destroySlots() after display() fires nothing');
+
+        const ready = defineRewarded(googletag);
+        googletag.display(ready);
+        await waitForEvents();
+        const readyEvent = log.find((entry) => entry.event.slot === ready).event;
+        googletag.destroySlots([ready]);
+        assert.false(readyEvent.makeRewardedVisible(), 'makeRewardedVisible() of a destroyed slot returns false');
+
+        const shown = defineRewarded(googletag);
+        googletag.display(shown);
+        await waitForEvents();
+        assert.true(log.find((entry) => entry.event.slot === shown).event.makeRewardedVisible(), 'shown');
+        googletag.destroySlots([shown]);
+
+        destroyedInListener = defineRewarded(googletag);
+        googletag.display(destroyedInListener);
+        await waitForEvents();
+
+        assert.deepEqual(eventsOf(ready), ['rewardedSlotReady'], 'nothing is granted for a destroyed slot');
+        assert.deepEqual(eventsOf(shown), ['rewardedSlotReady'], 'nor for a slot destroyed before the grant');
+        assert.deepEqual(
+            eventsOf(destroyedInListener),
+            ['rewardedSlotReady'],
+            'the next listeners get the event during which the slot is destroyed',
+        );
+    } finally {
+        clock.restore();
+    }
+});
+
+test('Destroyed slots are not kept', async (assert) => {
+    evalWrapper(redirects.getRedirect(name).content);
+    const { googletag } = window;
+    addElement('plain-slot');
+    googletag.defineSlot('/1234567/plain', [300, 250], 'plain-slot');
+
+    // the maps of the mock are not reachable, so the ones which it writes during the cycles are recorded
+    const nativeSet = Map.prototype.set;
+    const writtenMaps = new Set();
+    let ids;
+    try {
+        // eslint-disable-next-line no-extend-native
+        Map.prototype.set = function set(...args) {
+            writtenMaps.add(this);
+            return nativeSet.apply(this, args);
+        };
+        ids = [];
+        for (let i = 0; i < 100; i += 1) {
+            const slot = defineRewarded(googletag);
+            slot.defineSizeMapping([]);
+            googletag.display(slot);
+            ids.push(slot.getSlotElementId());
+            googletag.destroySlots([slot]);
+        }
+    } finally {
+        // eslint-disable-next-line no-extend-native
+        Map.prototype.set = nativeSet;
+    }
+    await waitForEvents();
+
+    assert.strictEqual(ids[99], `gpt_unit_${REWARDED_PATH}_99`, 'each cycle defines a new slot');
+    assert.true(writtenMaps.size > 0, 'the maps of the mock are recorded');
+    const sizes = Array.from(writtenMaps).map((map) => map.size);
+    assert.true(Math.max(...sizes) <= 2, `no map grows with the destroyed slots: ${sizes.join(', ')}`);
+    assert.strictEqual(googletag.defineOutOfPageSlot('/1234567/x', 'plain-slot'), null, 'the plain slot is kept');
+});
+
+// Google's sample "Display a rewarded ad":
+// https://googleads.github.io/google-publisher-tag-samples/display-rewarded-ad/js/demo.html
+test('Google\'s rewarded sample is granted without an ad', async (assert) => {
+    // the reward is granted after 5 s, which the test does not wait for
+    const clock = stubRewardClock();
+    try {
+        const steps = [];
+        let watchAd = null;
+        window.googletag = { cmd: [] };
+        let rewardedSlot;
+        let rewardPayload;
+        const dismissRewardedAd = () => {
+            steps.push(['closed', rewardPayload]);
+            if (rewardedSlot) {
+                window.googletag.destroySlots([rewardedSlot]);
+            }
+        };
+        window.googletag.cmd.push(() => {
+            const { googletag } = window;
+            rewardedSlot = googletag.defineOutOfPageSlot(
+                '/22639388115/rewarded_web_example',
+                googletag.enums.OutOfPageFormat.REWARDED,
+            );
+            // Slot returns null if the page or device does not support rewarded ads.
+            if (rewardedSlot) {
+                rewardedSlot.addService(googletag.pubads());
+                googletag.pubads().addEventListener('rewardedSlotReady', (event) => {
+                    steps.push(['ready']);
+                    watchAd = () => {
+                        event.makeRewardedVisible();
+                    };
+                });
+                googletag.pubads().addEventListener('rewardedSlotVideoCompleted', () => {
+                    steps.push(['video completed']);
+                });
+                googletag.pubads().addEventListener('rewardedSlotClosed', dismissRewardedAd);
+                googletag.pubads().addEventListener('rewardedSlotGranted', (event) => {
+                    rewardPayload = event.payload;
+                    steps.push(['granted']);
+                });
+                googletag.pubads().addEventListener('slotRenderEnded', (event) => {
+                    if (event.slot === rewardedSlot && event.isEmpty) {
+                        steps.push(['no ad']);
+                    }
+                });
+                googletag.enableServices();
+                googletag.display(rewardedSlot);
+            } else {
+                steps.push(['not supported']);
+            }
+        });
+
+        evalWrapper(redirects.getRedirect(name).content);
+
+        assert.notStrictEqual(rewardedSlot, null, 'the slot is not null');
+        await waitForEvents();
+        assert.deepEqual(steps, [['ready']], 'the ad is ready');
+        // the user clicks "Yes" of "Watch an ad to receive a special reward?"
+        watchAd();
+        await waitForEvents();
+        assert.deepEqual(
+            steps,
+            [['ready'], ['granted'], ['video completed'], ['closed', null]],
+            'the reward is granted with the payload null, and the ad is closed',
+        );
+        assert.ok(
+            window.googletag.defineOutOfPageSlot('/1234567/other', rewardedSlot.getSlotElementId()),
+            'the close handler has destroyed the slot, so its element id is free for another slot',
+        );
+    } finally {
+        clock.restore();
+    }
+});
+
+test('Another run of the mock keeps the mock of the earlier run', async (assert) => {
+    let hits = 0;
+    // eslint-disable-next-line no-underscore-dangle
+    window.__debug = () => {
+        hits += 1;
+    };
+    evalWrapper(window.scriptlets.invoke({ name, verbose: true }));
+    const { googletag } = window;
+    const { cmd } = googletag;
+    const pubads = googletag.pubads();
+    const log = recordEvents(googletag);
+    addElement('plain-slot');
+    const plain = googletag.defineSlot('/1234567/plain', [300, 250], 'plain-slot');
+
+    evalWrapper(window.scriptlets.invoke({ name, verbose: true }));
+    assert.strictEqual(hits, 2, 'hit() is called by both runs');
+    assert.strictEqual(window.googletag, googletag, 'googletag is kept');
+    assert.strictEqual(window.googletag.cmd, cmd, 'the command queue is kept');
+    assert.strictEqual(window.googletag.pubads(), pubads, 'pubads() is kept');
+    assert.strictEqual(
+        Object.keys(cmd).includes('googletagOwner'),
+        false,
+        'the record of the earlier run is not enumerable',
+    );
+
+    evalWrapper(redirects.getRedirect(name).content);
+    assert.strictEqual(window.googletag.pubads(), pubads, 'pubads() is kept by the redirect resource');
+
+    const rewarded = defineRewarded(googletag);
+    googletag.display(rewarded);
+    googletag.display('plain-slot');
+    await waitForEvents();
+    // the rewarded event is deferred by a timer and the one of the plain slot by an animation frame,
+    // so they are looked up by name, as either may come first
+    const eventOf = (eventName) => log.find((entry) => entry.name === eventName)?.event;
+    assert.strictEqual(eventOf('rewardedSlotReady')?.slot, rewarded, 'listeners are kept');
+    assert.strictEqual(eventOf('slotRenderEnded')?.slot, plain, 'slots are kept');
+});
+
+test('Another run of the mock sets up a googletag or a queue which the page has replaced', (assert) => {
+    evalWrapper(redirects.getRedirect(name).content);
+    const earlier = window.googletag;
+    const earlierPubads = earlier.pubads();
+
+    window.googletag = { cmd: earlier.cmd };
+    evalWrapper(redirects.getRedirect(name).content);
+    assert.strictEqual(typeof window.googletag.defineOutOfPageSlot, 'function', 'a new googletag is set up');
+    assert.notStrictEqual(window.googletag.pubads(), earlierPubads, 'with its own pubads()');
+
+    let ran = false;
+    window.googletag = earlier;
+    earlier.cmd = [() => {
+        ran = true;
+    }];
+    evalWrapper(redirects.getRedirect(name).content);
+    assert.true(ran, 'the command of a new queue is run');
+    assert.strictEqual(window.googletag, earlier, 'the googletag of the page is set up');
+    assert.notStrictEqual(window.googletag.pubads(), earlierPubads, 'with a new pubads()');
+});
+
+test('A getter of the page is not taken for the record of an earlier run', (assert) => {
+    let ran = false;
+    const page = { cmd: [] };
+    Object.defineProperty(page.cmd, 'googletagOwner', { get: () => page });
+    page.cmd.push(() => {
+        ran = true;
+    });
+    window.googletag = page;
+
+    evalWrapper(redirects.getRedirect(name).content);
+
+    assert.true(ran, 'the queued command is run');
+    assert.strictEqual(typeof window.googletag.pubads, 'function', 'googletag is set up');
+});
+
+test('display() of a destroyed slot does not display a slot which has taken its element id', async (assert) => {
+    evalWrapper(redirects.getRedirect(name).content);
+    const { googletag } = window;
+    const log = recordEvents(googletag);
+
+    const rewarded = defineRewarded(googletag);
+    const id = rewarded.getSlotElementId();
+    googletag.destroySlots([rewarded]);
+    addElement(id);
+    const replacement = googletag.defineSlot('/1234567/replacement', [300, 250], id);
+    const iframeCount = document.querySelectorAll('iframe').length;
+    googletag.display(rewarded);
+    await waitForEvents();
+    assert.deepEqual(namesOf(log), [], 'display() of the destroyed rewarded slot fires nothing');
+    assert.strictEqual(document.querySelectorAll('iframe').length, iframeCount, 'and adds no iframe');
+
+    googletag.display(id);
+    await waitForEvents();
+    assert.strictEqual(
+        log.find((entry) => entry.name === 'slotRenderEnded')?.event.slot,
+        replacement,
+        'display() of the element id displays the slot which has taken it',
+    );
+});
+
+test('display() of an element displays the slot of its own id, not of its getSlotElementId()', async (assert) => {
+    evalWrapper(redirects.getRedirect(name).content);
+    const { googletag } = window;
+    const log = recordEvents(googletag);
+    const element = addElement('element-slot');
+    addElement('another-slot');
+    let calls = 0;
+    // e.g. a method which the page or a library has added to the element, here giving another id
+    element.getSlotElementId = () => {
+        calls += 1;
+        return 'another-slot';
+    };
+    const slot = googletag.defineSlot('/1234567/element', [300, 250], 'element-slot');
+    googletag.defineSlot('/1234567/another', [300, 250], 'another-slot');
+
+    googletag.display(element);
+    await waitForEvents();
+    assert.deepEqual(
+        log.filter((entry) => entry.name === 'slotRenderEnded').map((entry) => entry.event.slot),
+        [slot],
+        'slotRenderEnded is fired only for the slot of the id of the element',
+    );
+    assert.strictEqual(
+        element.querySelector('iframe')?.id,
+        `google_ads_iframe_${slot.getId()}`,
+        'the iframe of the slot is in the element',
+    );
+    assert.strictEqual(document.querySelector('#another-slot iframe'), null, 'the other slot is not displayed');
+    assert.strictEqual(calls, 0, 'getSlotElementId() of the element is not called');
+
+    // a div created in a same-origin frame and moved into the page is not an instance of Element of the page
+    const frame = document.createElement('iframe');
+    document.body.append(frame);
+    addedElements.push(frame);
+    const adopted = frame.contentDocument.createElement('div');
+    adopted.id = 'adopted-slot';
+    adopted.getSlotElementId = () => {
+        calls += 1;
+        return 'another-slot';
+    };
+    document.body.append(adopted);
+    addedElements.push(adopted);
+    assert.false(adopted instanceof Element, 'the moved div is not an instance of Element of the page');
+    const adoptedSlot = googletag.defineSlot('/1234567/adopted', [300, 250], 'adopted-slot');
+
+    googletag.display(adopted);
+    await waitForEvents();
+    assert.deepEqual(
+        log.filter((entry) => entry.name === 'slotRenderEnded').map((entry) => entry.event.slot),
+        [slot, adoptedSlot],
+        'slotRenderEnded is fired for the slot of the id of the moved div',
+    );
+    assert.strictEqual(document.querySelector('#another-slot iframe'), null, 'the other slot is still not displayed');
+    assert.strictEqual(calls, 0, 'getSlotElementId() of the moved div is not called');
+});
+
+test('display() of a slot of an earlier mock does not start a rewarded slot of the next one', async (assert) => {
+    evalWrapper(redirects.getRedirect(name).content);
+    const earlier = defineRewarded(window.googletag);
+    window.googletag.destroySlots([earlier]);
+
+    // the page replaces the queue, so the next run sets up a new mock, whose first slot has the same element id
+    window.googletag.cmd = [];
+    evalWrapper(redirects.getRedirect(name).content);
+    const { googletag } = window;
+    const log = recordEvents(googletag);
+    const next = defineRewarded(googletag);
+    assert.strictEqual(next.getSlotElementId(), earlier.getSlotElementId(), 'the slots have the same element id');
+
+    googletag.display(earlier);
+    await waitForEvents();
+    assert.deepEqual(namesOf(log), [], 'display() of the slot of the earlier mock fires nothing');
+    // a slot with the properties of an element is still a slot, not an element
+    earlier.nodeType = 1;
+    earlier.id = earlier.getSlotElementId();
+    googletag.display(earlier);
+    await waitForEvents();
+    assert.deepEqual(namesOf(log), [], 'nor with nodeType and id properties');
+    googletag.display(next);
+    await waitForEvents();
+    assert.deepEqual(namesOf(log), ['rewardedSlotReady'], 'the slot of the next mock is displayed by itself');
+});
+
+test('Each listener of slotRenderEnded of a slot with an element gets its own event object', async (assert) => {
+    evalWrapper(redirects.getRedirect(name).content);
+    const { googletag } = window;
+    const events = [];
+    googletag.pubads().addEventListener('slotRenderEnded', (event) => {
+        events.push(event);
+        // eslint-disable-next-line no-param-reassign
+        event.isEmpty = false;
+    });
+    googletag.pubads().addEventListener('slotRenderEnded', (event) => {
+        events.push(event);
+    });
+    addElement('plain-slot');
+    const slot = googletag.defineSlot('/1234567/plain', [300, 250], 'plain-slot');
+
+    googletag.display('plain-slot');
+    await waitForEvents();
+
+    assert.strictEqual(events.length, 2, 'both listeners are called');
+    assert.notStrictEqual(events[0], events[1], 'with different events');
+    assert.deepEqual(events[1], { isEmpty: true, size: [0, 0], slot }, 'a change of the first does not reach the next');
+    assert.strictEqual(events[0].size, events[1].size, 'they have the same size array, as before');
+});
+
+test('defineSizeMapping() of a slot declares its parameter', (assert) => {
+    evalWrapper(redirects.getRedirect(name).content);
+    const slot = window.googletag.defineSlot('/1234567/plain', [300, 250], 'plain-slot');
+    assert.strictEqual(slot.defineSizeMapping.length, 1, 'length is 1');
+    assert.strictEqual(slot.defineSizeMapping([]), slot, 'it returns the slot');
+});
+
+const REWARD_EVENTS = ['rewardedSlotGranted', 'rewardedSlotVideoCompleted', 'rewardedSlotClosed'];
+
+test('The reward is granted 5 s after makeRewardedVisible()', async (assert) => {
+    evalWrapper(redirects.getRedirect(name).content);
+    const { googletag } = window;
+    const log = recordEvents(googletag);
+    const clock = stubRewardClock(true);
+    try {
+        assert.deepEqual(await showRewarded(googletag, log, clock), [5000], 'the reward is deferred by 5 s');
+        await waitForEvents();
+        assert.deepEqual(namesOf(log), ['rewardedSlotReady'], 'nothing is fired before the delay');
+        clock.runHeld();
+        assert.deepEqual(
+            namesOf(log),
+            ['rewardedSlotReady', ...REWARD_EVENTS],
+            'the grant, the video completed and the close are fired after the delay',
+        );
+    } finally {
+        clock.restore();
+    }
+});
+
+test('googletag.rewardDelayMs set after the mock runs is the delay of the reward', async (assert) => {
+    evalWrapper(redirects.getRedirect(name).content);
+    const { googletag } = window;
+    const log = recordEvents(googletag);
+    googletag.display(defineRewarded(googletag));
+    await waitForEvents();
+    // read when makeRewardedVisible() is called, after the display; here without a stub of the clock
+    googletag.rewardDelayMs = 300;
+    log[0].event.makeRewardedVisible();
+    await sleep(100);
+    assert.deepEqual(namesOf(log), ['rewardedSlotReady'], 'nothing is fired before the delay');
+    await sleep(400);
+    assert.deepEqual(namesOf(log), ['rewardedSlotReady', ...REWARD_EVENTS], 'all is fired after the delay');
+
+    const clock = stubRewardClock();
+    try {
+        googletag.rewardDelayMs = 0;
+        assert.deepEqual(await showRewarded(googletag, log, clock), [0], 'a delay of 0 is used');
+    } finally {
+        clock.restore();
+    }
+});
+
+// e.g. example.org#%#//scriptlet('set-constant', 'googletag.rewardDelayMs', '15000')
+test('set-constant googletag.rewardDelayMs before the mock sets the delay of the reward', async (assert) => {
+    evalWrapper(window.scriptlets.invoke({ name: 'set-constant', args: ['googletag.rewardDelayMs', '15000'] }));
+    evalWrapper(redirects.getRedirect(name).content);
+    const { googletag } = window;
+    const log = recordEvents(googletag);
+    const clock = stubRewardClock(true);
+    try {
+        assert.strictEqual(googletag.rewardDelayMs, 15000, 'the value of the rule is kept');
+        assert.deepEqual(await showRewarded(googletag, log, clock), [15000], 'the reward is deferred by 15 s');
+        clock.runHeld();
+        assert.deepEqual(namesOf(log), ['rewardedSlotReady', ...REWARD_EVENTS], 'all is fired after the delay');
+    } finally {
+        clock.restore();
+    }
+});
+
+test('An invalid googletag.rewardDelayMs gives the default delay of 5 s', async (assert) => {
+    const invalidValues = [-1, NaN, Infinity, '15000', null, {}, true];
+    // eslint-disable-next-line no-restricted-syntax
+    for (const value of invalidValues) {
+        evalWrapper(redirects.getRedirect(name).content);
+        const { googletag } = window;
+        const log = recordEvents(googletag);
+        googletag.rewardDelayMs = value;
+        const clock = stubRewardClock(true);
+        try {
+            // eslint-disable-next-line no-await-in-loop
+            assert.deepEqual(await showRewarded(googletag, log, clock), [5000], `${String(value)} gives 5000`);
+        } finally {
+            clock.restore();
+        }
+        clearGlobalProps('googletag');
+    }
+
+    evalWrapper(redirects.getRedirect(name).content);
+    const { googletag } = window;
+    const log = recordEvents(googletag);
+    Object.defineProperty(googletag, 'rewardDelayMs', {
+        get() {
+            throw new Error('getter of the page');
+        },
+    });
+    const clock = stubRewardClock(true);
+    try {
+        let delays;
+        try {
+            delays = await showRewarded(googletag, log, clock);
+        } catch (e) {
+            delays = e;
+        }
+        assert.deepEqual(delays, [5000], 'a getter which throws gives 5000, and nothing is thrown to the page');
+    } finally {
+        clock.restore();
+    }
 });

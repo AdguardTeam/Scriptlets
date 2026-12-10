@@ -6,7 +6,7 @@ import {
     noopNull,
     noopArray,
     noopStr,
-    trueFunc,
+    runProtected,
 } from '../helpers';
 
 /**
@@ -14,6 +14,7 @@ import {
  *
  * @description
  * Mocks Google Publisher Tag API.
+ * Rewarded ads are granted 5 s after `makeRewardedVisible()`, or after `googletag.rewardDelayMs` ms if a rule sets it.
  *
  * Related UBO redirect resource:
  * https://github.com/gorhill/uBlock/blob/master/src/web_accessible_resources/googletagservices_gpt.js
@@ -24,13 +25,16 @@ import {
  * ||googletagservices.com/tag/js/gpt.js$script,redirect=googletagservices-gpt
  * ```
  *
+ * ```adblock
+ * ! Sets the rewarded-ad delay to 15 s on example.org
+ * example.org#%#//scriptlet('set-constant', 'googletag.rewardDelayMs', '15000')
+ * ```
+ *
  * @added v1.0.10.
  */
 export function GoogleTagServicesGpt(source) {
-    const slots = new Map();
     const slotsById = new Map();
     const slotsPerPath = new Map();
-    const slotCreatives = new Map();
     const eventCallbacks = new Map();
 
     const gTargeting = new Map();
@@ -50,15 +54,28 @@ export function GoogleTagServicesGpt(source) {
         return false;
     };
 
+    /**
+     * Calls the listeners of an event as GPT does: directly, with the event as the only argument,
+     * each in its own `try`, so that an error of one listener stops neither the others nor the mock.
+     *
+     * @param {string} name Name of the event.
+     * @param {Function} getEvent Returns the event for each listener.
+     */
+    const callListeners = (name, getEvent) => {
+        const listeners = Array.from(eventCallbacks.get(name) || []);
+        for (let i = 0; i < listeners.length; i += 1) {
+            const listener = listeners[i];
+            runProtected(() => listener(getEvent()), []);
+        }
+    };
+
     const fireSlotEvent = (name, slot) => {
         return new Promise((resolve) => {
             requestAnimationFrame(() => {
+                // each listener gets its own event object, so a change of its properties by one listener
+                // does not reach the next one, while all of them get the same `size` array, as before
                 const size = [0, 0];
-                const callbacksSet = eventCallbacks.get(name) || [];
-                const callbackArray = Array.from(callbacksSet);
-                for (let i = 0; i < callbackArray.length; i += 1) {
-                    callbackArray[i]({ isEmpty: true, size, slot });
-                }
+                callListeners(name, () => ({ isEmpty: true, size, slot }));
                 resolve();
             });
         });
@@ -202,8 +219,8 @@ export function GoogleTagServicesGpt(source) {
                     targeting.delete(k);
                 }
             },
+            // eslint-disable-next-line no-unused-vars
             defineSizeMapping(mapping) {
-                slotCreatives.set(optDiv, mapping);
                 return this;
             },
             get: (k) => attributes.get(k),
@@ -296,10 +313,82 @@ export function GoogleTagServicesGpt(source) {
                 return slot;
             },
         };
-        slots.set(adUnitPath, slot);
         slotsById.set(optDiv, slot);
-        slotCreatives.set(optDiv, creatives);
         return slot;
+    };
+
+    const REWARDED = 4;
+
+    /**
+     * Default delay of the reward of a rewarded ad after `makeRewardedVisible()`, in milliseconds.
+     * Servers of sites check the time between the request of the ad and the reward, and refuse a reward
+     * which comes too early; 5 s works on emojipedia.org, as its rule in AdGuard Base shows.
+     */
+    const DEFAULT_REWARD_DELAY = 5000;
+
+    /**
+     * Returns the delay of the reward: `googletag.rewardDelayMs` if it is a finite number >= 0, e.g. set by
+     * a `set-constant` rule for a site whose server needs more time, otherwise `DEFAULT_REWARD_DELAY`.
+     * It is read when the page calls `makeRewardedVisible()`, so a rule may set it before or after the mock runs.
+     *
+     * @returns {number} Delay in milliseconds.
+     */
+    const getRewardDelay = () => {
+        try {
+            const { rewardDelayMs } = window.googletag;
+            // `Number.isFinite()` does not convert, so it is false for anything but a finite number
+            if (Number.isFinite(rewardDelayMs) && rewardDelayMs >= 0) {
+                return rewardDelayMs;
+            }
+        } catch (e) {
+            // e.g. a getter of the page which throws
+        }
+        return DEFAULT_REWARD_DELAY;
+    };
+
+    /**
+     * Rewarded slots mapped to the state of their flow: `defined`, `held` (displayed while the initial load
+     * is disabled, so that the next `refresh()` starts it), or `started`. A destroyed slot is removed,
+     * so its pending events are not fired.
+     */
+    const rewardedSlots = new Map();
+
+    /**
+     * Starts the flow of a rewarded slot without an ad: `rewardedSlotReady` is fired, and once the page calls
+     * `makeRewardedVisible()` of its event, `rewardedSlotGranted`, `rewardedSlotVideoCompleted` and
+     * `rewardedSlotClosed`, after the delay of `getRewardDelay()`. The events are deferred by timers, which are
+     * not paused with animation frames, e.g. in a background tab, while pages wait for the events with a timeout;
+     * a frozen page still delays them.
+     *
+     * @param {object} slot The rewarded slot.
+     */
+    const startRewardedFlow = (slot) => {
+        rewardedSlots.set(slot, 'started');
+        const fireIfNotDestroyed = (name, event) => {
+            if (rewardedSlots.has(slot)) {
+                callListeners(name, () => event);
+            }
+        };
+        let isVisible = false;
+        const readyEvent = {
+            slot,
+            makeRewardedVisible: () => {
+                // as GPT, a second call returns `false`
+                if (isVisible || !rewardedSlots.has(slot)) {
+                    return false;
+                }
+                isVisible = true;
+                setTimeout(() => {
+                    fireIfNotDestroyed('rewardedSlotGranted', { slot, payload: null });
+                    fireIfNotDestroyed('rewardedSlotVideoCompleted', { slot });
+                    fireIfNotDestroyed('rewardedSlotClosed', { slot });
+                }, getRewardDelay());
+                return true;
+            },
+        };
+        setTimeout(() => {
+            fireIfNotDestroyed('rewardedSlotReady', readyEvent);
+        }, 0);
     };
 
     /**
@@ -307,7 +396,9 @@ export function GoogleTagServicesGpt(source) {
      * - an element id gives a slot of that element, which `display()` finds by the id;
      * - no element id (omitted, `null` or `''`) gives a slot with the element id which GPT generates,
      *   `gpt_unit_<adUnitPath>_<n>`, `n` being the number of slots defined for the path before;
-     * - a format of `googletag.enums.OutOfPageFormat`, or any other number, gives `null`,
+     * - `REWARDED` of `googletag.enums.OutOfPageFormat` gives a rewarded slot with such an element id,
+     *   whose element is not created, see `startRewardedFlow()`;
+     * - another format of `googletag.enums.OutOfPageFormat`, or any other number, gives `null`,
      *   as GPT does on a page which does not support the format; so does any other value;
      * - an element which already has a slot, or an empty or non-string ad unit path, give `null`.
      *
@@ -319,8 +410,9 @@ export function GoogleTagServicesGpt(source) {
         if (typeof adUnitPath !== 'string' || adUnitPath === '') {
             return null;
         }
+        const isRewarded = divOrFormat === REWARDED;
         let divId = divOrFormat;
-        if (divOrFormat === undefined || divOrFormat === null || divOrFormat === '') {
+        if (divOrFormat === undefined || divOrFormat === null || divOrFormat === '' || isRewarded) {
             divId = `gpt_unit_${adUnitPath}_${slotsPerPath.get(adUnitPath) || 0}`;
         } else if (typeof divOrFormat !== 'string') {
             return null;
@@ -328,7 +420,11 @@ export function GoogleTagServicesGpt(source) {
         if (slotsById.has(divId)) {
             return null;
         }
-        return defineSlot(adUnitPath, 0, divId);
+        const slot = defineSlot(adUnitPath, 0, divId);
+        if (isRewarded) {
+            rewardedSlots.set(slot, 'defined');
+        }
+        return slot;
     };
 
     let initialLoadDisabled = false;
@@ -364,7 +460,14 @@ export function GoogleTagServicesGpt(source) {
         getTargetingKeys: noopArray,
         getSlots: noopArray,
         isInitialLoadDisabled: () => initialLoadDisabled,
-        refresh: noopFunc,
+        refresh(slotsToRefresh) {
+            // starts the rewarded slots whose display has waited for it, all or the given ones
+            rewardedSlots.forEach((state, slot) => {
+                if (state === 'held' && (!Array.isArray(slotsToRefresh) || slotsToRefresh.includes(slot))) {
+                    startRewardedFlow(slot);
+                }
+            });
+        },
         set: noopThis,
         setCategoryExclusion: noopThis,
         setCentering: noopFunc,
@@ -404,11 +507,24 @@ export function GoogleTagServicesGpt(source) {
     const { googletag = {} } = window;
     const { cmd = [] } = googletag;
 
+    // The command queue which the mock creates keeps its `googletag` in a non-enumerable property,
+    // so that another run of the mock on the page, e.g. the redirect resource after the scriptlet,
+    // which shares nothing else with it, keeps it with the listeners and slots of the page.
+    // The page can find the property, e.g. by `Object.getOwnPropertyNames()`.
+    const OWNER_KEY = 'googletagOwner';
+    // the value of the data property is read, so a getter of the page is not taken for the record
+    const ownerRecord = cmd ? Object.getOwnPropertyDescriptor(cmd, OWNER_KEY) : undefined;
+    if (ownerRecord && ownerRecord.value === googletag) {
+        hit(source);
+        return;
+    }
+
     // Not documented, but set by GPT and checked by pages, see https://github.com/AdguardTeam/Scriptlets/issues/591
     // eslint-disable-next-line no-underscore-dangle
     googletag._loaded_ = true;
     googletag.apiReady = true;
     googletag.cmd = [];
+    Object.defineProperty(googletag.cmd, OWNER_KEY, { value: googletag });
     googletag.cmd.push = (a) => {
         try {
             a();
@@ -420,21 +536,52 @@ export function GoogleTagServicesGpt(source) {
     googletag.content = () => contentService;
     googletag.defineOutOfPageSlot = defineOutOfPageSlot;
     googletag.defineSlot = defineSlot;
-    googletag.destroySlots = function () {
-        slots.clear();
-        slotsById.clear();
+    googletag.destroySlots = function (slotsToDestroy) {
+        if (!Array.isArray(slotsToDestroy)) {
+            slotsById.clear();
+            rewardedSlots.clear();
+            return;
+        }
+        // slots are found by identity, so no method of the values of the page is called
+        slotsById.forEach((slot, id) => {
+            if (slotsToDestroy.includes(slot)) {
+                slotsById.delete(id);
+                rewardedSlots.delete(slot);
+            }
+        });
     };
     googletag.disablePublisherConsole = noopFunc;
     googletag.display = function (arg) {
+        // a real element is displayed by its own id, without calling its methods, also one created in another
+        // frame, which is the element of its id in the page; anything else with `getSlotElementId()` is a slot
+        const isElement = arg instanceof Element
+            || (arg?.nodeType === 1 && document.getElementById(arg.id) === arg);
+        const isSlot = !isElement && !!arg?.getSlotElementId;
         let id;
-        if (arg?.getSlotElementId) {
+        if (isSlot) {
             id = arg.getSlotElementId();
         } else if (arg?.nodeType) {
             id = arg.id;
         } else {
             id = String(arg);
         }
-        displaySlot(slotsById.get(id));
+        const slot = slotsById.get(id);
+        // a slot is displayed only while it is defined, not another slot which has taken its element id since
+        if (isSlot && slot !== arg) {
+            return;
+        }
+        if (rewardedSlots.has(slot)) {
+            // a rewarded slot has no element, and its flow is started once
+            if (rewardedSlots.get(slot) === 'defined') {
+                if (initialLoadDisabled) {
+                    rewardedSlots.set(slot, 'held');
+                } else {
+                    startRewardedFlow(slot);
+                }
+            }
+            return;
+        }
+        displaySlot(slot);
     };
     googletag.enableServices = noopFunc;
     // The enums of GPT m202612070101 (the same in 202612040101), in its order
@@ -525,5 +672,5 @@ GoogleTagServicesGpt.injections = [
     noopNull,
     noopArray,
     noopStr,
-    trueFunc,
+    runProtected,
 ];

@@ -62,6 +62,13 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 - `googletag.defineOutOfPageSlot()` of `googletagservices-gpt` redirect resource and scriptlet returns `null`
   for a format of `googletag.enums.OutOfPageFormat` which the mock does not support, e.g. a web interstitial
   or an anchor ad, as GPT does on a page which does not support the format [#591].
+- `googletagservices-gpt` redirect resource and scriptlet grant rewarded ads of Google Publisher Tag without an ad:
+  for `googletag.enums.OutOfPageFormat.REWARDED`, `rewardedSlotReady` is fired, and `rewardedSlotGranted`,
+  `rewardedSlotVideoCompleted` and `rewardedSlotClosed` 5 s after the page calls `makeRewardedVisible()`.
+  A site whose server needs more time can get another delay in milliseconds by `googletag.rewardDelayMs`,
+  e.g. `example.org#%#//scriptlet('set-constant', 'googletag.rewardDelayMs', '15000')` [#591].
+- `googletagservices-gpt` redirect resource and scriptlet keep the mock of an earlier run, e.g. of the scriptlet
+  when the redirect resource runs later, so event listeners and slots of the page are not lost.
 - `engines` in `package.json`: added the `node` requirement `>=22.23.5`,
   because Node.js 22.23.4 is the first version with the fix for
   CVE-2026-111497. This drops Node.js < 22.23.5 for package consumers and needs
@@ -84,6 +91,10 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
   nor empty bids of an auction with ad units.
 - Pages can display separate out-of-page slots by their div ids with the `googletagservices-gpt`
   redirect resource and scriptlet [#591].
+- `googletag.destroySlots()` of `googletagservices-gpt` redirect resource and scriptlet, called with an array
+  of slots, destroys only those slots, so the other slots of the page can still be displayed.
+- Event listeners of the page are all called by `googletagservices-gpt` redirect resource and scriptlet,
+  also after one of them throws.
 
 ### Security
 
