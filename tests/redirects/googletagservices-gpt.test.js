@@ -1500,7 +1500,6 @@ test('Each listener of slotRenderEnded of a slot with an element gets its own ev
     const events = [];
     googletag.pubads().addEventListener('slotRenderEnded', (event) => {
         events.push(event);
-        // eslint-disable-next-line no-param-reassign
         event.isEmpty = false;
     });
     googletag.pubads().addEventListener('slotRenderEnded', (event) => {
@@ -1589,7 +1588,6 @@ test('set-constant googletag.rewardDelayMs before the mock sets the delay of the
 
 test('An invalid googletag.rewardDelayMs gives the default delay of 5 s', async (assert) => {
     const invalidValues = [-1, NaN, Infinity, '15000', null, {}, true];
-    // eslint-disable-next-line no-restricted-syntax
     for (const value of invalidValues) {
         evalWrapper(redirects.getRedirect(name).content);
         const { googletag } = window;
@@ -1597,7 +1595,6 @@ test('An invalid googletag.rewardDelayMs gives the default delay of 5 s', async 
         googletag.rewardDelayMs = value;
         const clock = stubRewardClock(true);
         try {
-            // eslint-disable-next-line no-await-in-loop
             assert.deepEqual(await showRewarded(googletag, log, clock), [5000], `${String(value)} gives 5000`);
         } finally {
             clock.restore();
@@ -1913,9 +1910,7 @@ test('set-constant rules of googletag.rewardPayload give null, unlike trusted-se
         ['the rules with setProxyTrap before the mock', withProxyTrap, false],
         ['the rules with setProxyTrap after the mock', withProxyTrap, true],
     ];
-    // eslint-disable-next-line no-restricted-syntax
     for (const [label, rules, isMockFirst] of cases) {
-        // eslint-disable-next-line no-await-in-loop
         const result = await grantWithSetConstant(rules, isMockFirst);
         assert.deepEqual(
             { type: result.type, amount: result.amount },
@@ -2025,10 +2020,8 @@ test('An invalid googletag.rewardPayload gives the payload null', async (assert)
         ['an amount of Infinity', { type: 'coins', amount: Infinity }],
         ['an amount of null', { type: 'coins', amount: null }],
     ];
-    // eslint-disable-next-line no-restricted-syntax
     for (const [label, value] of invalidValues) {
         googletag.rewardPayload = value;
-        // eslint-disable-next-line no-await-in-loop
         const event = await grantRewarded(googletag, log);
         assert.strictEqual(event?.payload, null, `${label} gives null`);
     }
@@ -2071,13 +2064,11 @@ test('A getter of googletag.rewardPayload which throws gives null, and nothing i
             uncaught.push(message);
             return true;
         };
-        // eslint-disable-next-line no-restricted-syntax
         for (const [property, setUp] of cases) {
             setUp();
             const count = log.length;
             let result;
             try {
-                // eslint-disable-next-line no-await-in-loop
                 result = await grantRewarded(googletag, log);
             } catch (e) {
                 result = e;
