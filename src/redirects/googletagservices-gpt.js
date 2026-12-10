@@ -15,6 +15,9 @@ import {
  * @description
  * Mocks Google Publisher Tag API.
  * Rewarded ads are granted 5 s after `makeRewardedVisible()`, or after `googletag.rewardDelayMs` ms if a rule sets it.
+ * The `payload` of `rewardedSlotGranted` is `null`, or the `{ type, amount }` which a `trusted-set-constant` rule
+ * sets as `googletag.rewardPayload`: an object, not an array, with a string `type` and a finite number `amount`,
+ * e.g. `{"type":"coins","amount":20}`, not `"20"`.
  *
  * Related UBO redirect resource:
  * https://github.com/gorhill/uBlock/blob/master/src/web_accessible_resources/googletagservices_gpt.js
@@ -28,6 +31,11 @@ import {
  * ```adblock
  * ! Sets the rewarded-ad delay to 15 s on example.org
  * example.org#%#//scriptlet('set-constant', 'googletag.rewardDelayMs', '15000')
+ * ```
+ *
+ * ```adblock
+ * ! Sets the reward of rewarded ads on example.org to 20 coins
+ * example.org#%#//scriptlet('trusted-set-constant', 'googletag.rewardPayload', '{"type":"coins","amount":20}')
  * ```
  *
  * @added v1.0.10.
@@ -347,6 +355,53 @@ export function GoogleTagServicesGpt(source) {
     };
 
     /**
+     * Returns the value of an own data property of an object, e.g. of `googletag.rewardPayload`.
+     * No getter is called, and an inherited `value` of the descriptor, e.g. set on `Object.prototype`,
+     * is ignored, as the `value` field is read by its own descriptor.
+     *
+     * @param {object} object The object.
+     * @param {string} key Name of the property.
+     * @returns {unknown} The value, or `undefined` for a getter or a property which is not own.
+     */
+    const getOwnDataValue = (object, key) => {
+        const descriptor = Object.getOwnPropertyDescriptor(object, key);
+        const valueDescriptor = descriptor ? Object.getOwnPropertyDescriptor(descriptor, 'value') : undefined;
+        return valueDescriptor ? valueDescriptor.value : undefined;
+    };
+
+    /**
+     * Returns the payload of a granted reward: a new `{ type, amount }` from `googletag.rewardPayload` if it is
+     * an object which is not an array, with a string `type` and a finite number `amount`, e.g. set by
+     * a `trusted-set-constant` rule for a site which shows the reward, otherwise `null`, as GPT gives for a reward
+     * without a payload, e.g. also for an amount in quotes, which is a string.
+     * `type` and `amount` are taken only from own data properties, which the JSON object of a `trusted-set-constant`
+     * rule has, e.g. `{"type":"coins","amount":20}`, while plain `set-constant` rules define getters, so that
+     * e.g. a `set-constant` rule of `googletag.rewardPayload` with `emptyObj` and rules of its `type` and `amount`
+     * give `null`; so do a getter, an inherited property, or a read which throws, and no getter of the object
+     * is called.
+     * It is read at each grant, so a rule may set it before or after the mock runs, and each grant gets its own
+     * object, which a change of the value of the rule or of an earlier payload does not change.
+     *
+     * @returns {{type: string, amount: number}|null} The payload.
+     */
+    const getRewardPayload = () => {
+        try {
+            const { rewardPayload } = window.googletag;
+            if (typeof rewardPayload === 'object' && rewardPayload !== null && !Array.isArray(rewardPayload)) {
+                // each property is read once, by its descriptor, so the payload has the values which are checked
+                const type = getOwnDataValue(rewardPayload, 'type');
+                const amount = getOwnDataValue(rewardPayload, 'amount');
+                if (typeof type === 'string' && Number.isFinite(amount)) {
+                    return { type, amount };
+                }
+            }
+        } catch (e) {
+            // e.g. a getter of the page which throws
+        }
+        return null;
+    };
+
+    /**
      * Rewarded slots mapped to the state of their flow: `defined`, `held` (displayed while the initial load
      * is disabled, so that the next `refresh()` starts it), or `started`. A destroyed slot is removed,
      * so its pending events are not fired.
@@ -354,17 +409,30 @@ export function GoogleTagServicesGpt(source) {
     const rewardedSlots = new Map();
 
     /**
-     * Starts the flow of a rewarded slot without an ad: `rewardedSlotReady` is fired, and once the page calls
-     * `makeRewardedVisible()` of its event, `rewardedSlotGranted`, `rewardedSlotVideoCompleted` and
-     * `rewardedSlotClosed`, after the delay of `getRewardDelay()`. The events are deferred by timers, which are
-     * not paused with animation frames, e.g. in a background tab, while pages wait for the events with a timeout;
-     * a frozen page still delays them.
+     * Starts the flow of a rewarded slot without an ad: `rewardedSlotReady` is fired, after `DOMContentLoaded`
+     * if the document is still parsed, and once the page calls `makeRewardedVisible()` of its event,
+     * `rewardedSlotGranted`, `rewardedSlotVideoCompleted` and `rewardedSlotClosed`, after the delay
+     * of `getRewardDelay()`. The events are deferred by timers, which are not paused with animation frames,
+     * e.g. in a background tab, while pages wait for the events with a timeout; a frozen page still delays them.
      *
      * @param {object} slot The rewarded slot.
      */
     const startRewardedFlow = (slot) => {
         rewardedSlots.set(slot, 'started');
-        const fireIfNotDestroyed = (name, event) => {
+        /**
+         * Fires an event of the slot unless the slot has been destroyed. `createEvent()` is called only then,
+         * so that the payload of a grant, i.e. a getter of `googletag.rewardPayload`, is not read for a destroyed
+         * slot, and the slot is checked again after it, as the getter may destroy the slot. All listeners get
+         * the event which it returns.
+         *
+         * @param {string} name Name of the event.
+         * @param {Function} createEvent Returns the event.
+         */
+        const fireIfNotDestroyed = (name, createEvent) => {
+            if (!rewardedSlots.has(slot)) {
+                return;
+            }
+            const event = createEvent();
             if (rewardedSlots.has(slot)) {
                 callListeners(name, () => event);
             }
@@ -379,16 +447,25 @@ export function GoogleTagServicesGpt(source) {
                 }
                 isVisible = true;
                 setTimeout(() => {
-                    fireIfNotDestroyed('rewardedSlotGranted', { slot, payload: null });
-                    fireIfNotDestroyed('rewardedSlotVideoCompleted', { slot });
-                    fireIfNotDestroyed('rewardedSlotClosed', { slot });
+                    fireIfNotDestroyed('rewardedSlotGranted', () => ({ slot, payload: getRewardPayload() }));
+                    fireIfNotDestroyed('rewardedSlotVideoCompleted', () => ({ slot }));
+                    fireIfNotDestroyed('rewardedSlotClosed', () => ({ slot }));
                 }, getRewardDelay());
                 return true;
             },
         };
-        setTimeout(() => {
-            fireIfNotDestroyed('rewardedSlotReady', readyEvent);
-        }, 0);
+        const fireReady = () => {
+            setTimeout(() => {
+                fireIfNotDestroyed('rewardedSlotReady', () => readyEvent);
+            }, 0);
+        };
+        // the listeners of pages show the offer of the ad in their elements, e.g. Google's rewarded sample,
+        // so while the document is parsed, e.g. a flow started at document start, it waits for the elements
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', fireReady, { once: true });
+        } else {
+            fireReady();
+        }
     };
 
     /**

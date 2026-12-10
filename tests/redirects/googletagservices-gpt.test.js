@@ -3,6 +3,7 @@ import {
     getRedirectsInstance,
     evalWrapper,
     sleep,
+    stubReadyState,
 } from '../helpers';
 
 const { test, module } = QUnit;
@@ -1623,5 +1624,560 @@ test('An invalid googletag.rewardDelayMs gives the default delay of 5 s', async 
         assert.deepEqual(delays, [5000], 'a getter which throws gives 5000, and nothing is thrown to the page');
     } finally {
         clock.restore();
+    }
+});
+
+/**
+ * Lets a timer turn pass, dispatches `DOMContentLoaded` as the browser does once the document is parsed,
+ * i.e. after `document.readyState` is no longer `loading`, and returns the names of the events recorded
+ * right after the dispatch has returned.
+ *
+ * @param {Function} restoreReadyState Restores `document.readyState`, returned by `stubReadyState()`.
+ * @param {Array<{name: string, event: object}>} log Recorded events.
+ * @returns {Promise<string[]>} Names of the events recorded right after the dispatch.
+ */
+const finishParsing = async (restoreReadyState, log) => {
+    await waitForEvents();
+    restoreReadyState();
+    document.dispatchEvent(new Event('DOMContentLoaded'));
+    return namesOf(log);
+};
+
+// Google's rewarded sample with the scriptlet at document start: the page starts the slot in its head,
+// and its ready listener shows the offer in elements of the body
+test('rewardedSlotReady of a slot displayed while the document is loading waits for the DOM', async (assert) => {
+    const restoreReadyState = stubReadyState('loading');
+    try {
+        evalWrapper(redirects.getRedirect(name).content);
+        const { googletag } = window;
+        const slot = defineRewarded(googletag);
+        googletag.display(slot);
+        // the listeners are added after display(), as the page may do before the document is parsed
+        const log = recordEvents(googletag);
+
+        await waitForEvents();
+        assert.deepEqual(namesOf(log), [], 'nothing is fired while the document is loading');
+        assert.deepEqual(await finishParsing(restoreReadyState, log), [], 'nor during DOMContentLoaded');
+        await sleep(0);
+        assert.deepEqual(namesOf(log), ['rewardedSlotReady'], 'rewardedSlotReady is fired on the next timer turn');
+        assert.strictEqual(log[0].event.slot, slot, 'of the slot');
+
+        document.dispatchEvent(new Event('DOMContentLoaded'));
+        await waitForEvents();
+        assert.deepEqual(namesOf(log), ['rewardedSlotReady'], 'another DOMContentLoaded fires nothing');
+    } finally {
+        restoreReadyState();
+    }
+});
+
+test('rewardedSlotReady of a slot started by refresh() while the document is loading waits for it', async (assert) => {
+    const restoreReadyState = stubReadyState('loading');
+    try {
+        evalWrapper(redirects.getRedirect(name).content);
+        const { googletag } = window;
+        const log = recordEvents(googletag);
+        googletag.pubads().disableInitialLoad();
+        const slot = defineRewarded(googletag);
+        googletag.display(slot);
+        googletag.pubads().refresh([slot]);
+
+        await waitForEvents();
+        assert.deepEqual(namesOf(log), [], 'nothing is fired while the document is loading');
+        assert.deepEqual(await finishParsing(restoreReadyState, log), [], 'nor during DOMContentLoaded');
+        await sleep(0);
+        assert.deepEqual(namesOf(log), ['rewardedSlotReady'], 'rewardedSlotReady is fired on the next timer turn');
+        assert.strictEqual(log[0].event.slot, slot, 'of the slot');
+    } finally {
+        restoreReadyState();
+    }
+});
+
+test('A rewarded slot destroyed while the document is loading fires nothing after DOMContentLoaded', async (assert) => {
+    const restoreReadyState = stubReadyState('loading');
+    try {
+        evalWrapper(redirects.getRedirect(name).content);
+        const { googletag } = window;
+        const log = recordEvents(googletag);
+        const destroyed = defineRewarded(googletag);
+        const kept = defineRewarded(googletag);
+        googletag.display(destroyed);
+        googletag.display(kept);
+        googletag.destroySlots([destroyed]);
+
+        await finishParsing(restoreReadyState, log);
+        await waitForEvents();
+        assert.deepEqual(
+            log.map((entry) => entry.event.slot),
+            [kept],
+            'rewardedSlotReady is fired only for the slot which is not destroyed',
+        );
+    } finally {
+        restoreReadyState();
+    }
+});
+
+test('rewardedSlotReady does not wait for DOMContentLoaded once the document is interactive', async (assert) => {
+    const restoreReadyState = stubReadyState('interactive');
+    try {
+        evalWrapper(redirects.getRedirect(name).content);
+        const { googletag } = window;
+        const log = recordEvents(googletag);
+        googletag.display(defineRewarded(googletag));
+        await waitForEvents();
+        assert.deepEqual(namesOf(log), ['rewardedSlotReady'], 'rewardedSlotReady is fired without DOMContentLoaded');
+    } finally {
+        restoreReadyState();
+    }
+});
+
+const COINS = { type: 'coins', amount: 20 };
+
+/**
+ * Displays a rewarded slot, calls `makeRewardedVisible()` of its ready event, and grants the reward
+ * at once, after `beforeGrant()` if it is given.
+ *
+ * @param {object} googletag The mock.
+ * @param {Array<{name: string, event: object}>} log Recorded events.
+ * @param {Function} [beforeGrant] Called after `makeRewardedVisible()`, before the reward is granted.
+ * @returns {Promise<object|undefined>} The event of `rewardedSlotGranted` of this slot, only if it is the only one
+ * recorded during the call, so that a grant of an earlier call is not taken for it.
+ */
+const grantRewarded = async (googletag, log, beforeGrant) => {
+    const count = log.length;
+    const clock = stubRewardClock(true);
+    try {
+        await showRewarded(googletag, log, clock);
+        beforeGrant?.();
+        clock.runHeld();
+    } finally {
+        clock.restore();
+    }
+    const recorded = log.slice(count);
+    const slot = recorded.find((entry) => entry.name === 'rewardedSlotReady')?.event.slot;
+    const granted = recorded.filter((entry) => entry.name === 'rewardedSlotGranted');
+    if (granted.length !== 1 || granted[0].event.slot !== slot) {
+        return undefined;
+    }
+    return granted[0].event;
+};
+
+// e.g. example.org#%#//scriptlet('trusted-set-constant', 'googletag.rewardPayload', '{"type":"coins","amount":20}')
+test('trusted-set-constant googletag.rewardPayload before the mock gives the payload of the grant', async (assert) => {
+    evalWrapper(window.scriptlets.invoke({
+        name: 'trusted-set-constant',
+        args: ['googletag.rewardPayload', '{"type":"coins","amount":20}'],
+    }));
+    evalWrapper(redirects.getRedirect(name).content);
+    const { googletag } = window;
+    assert.deepEqual(googletag.rewardPayload, COINS, 'the rule sets the object');
+    const log = recordEvents(googletag);
+
+    const event = await grantRewarded(googletag, log);
+    assert.deepEqual(event?.payload, COINS, 'the payload is the type and the amount of the rule');
+    assert.notStrictEqual(event.payload, googletag.rewardPayload, 'it is a copy');
+    assert.strictEqual(Object.getPrototypeOf(event.payload), Object.prototype, 'a plain object');
+    assert.deepEqual(
+        namesOf(log),
+        ['rewardedSlotReady', ...REWARD_EVENTS],
+        'the grant, the video completed and the close are fired',
+    );
+});
+
+test('googletag.rewardPayload is read when the reward is granted', async (assert) => {
+    evalWrapper(redirects.getRedirect(name).content);
+    const { googletag } = window;
+    const log = recordEvents(googletag);
+    googletag.rewardPayload = { type: 'gems', amount: 1 };
+
+    const event = await grantRewarded(googletag, log, () => {
+        // after makeRewardedVisible(), before the grant
+        googletag.rewardPayload = { ...COINS };
+    });
+    assert.deepEqual(event?.payload, COINS, 'the value at the grant is the payload');
+});
+
+test('The payload of each grant is a new object of the validated values', async (assert) => {
+    evalWrapper(redirects.getRedirect(name).content);
+    const { googletag } = window;
+    const log = recordEvents(googletag);
+    const source = { type: 'coins', amount: 20, extra: 'not copied' };
+    googletag.rewardPayload = source;
+
+    const first = (await grantRewarded(googletag, log))?.payload;
+    const second = (await grantRewarded(googletag, log))?.payload;
+    assert.deepEqual(first, COINS, 'only the type and the amount are copied');
+    assert.notStrictEqual(first, second, 'each grant gets its own object');
+    assert.notStrictEqual(first, source, 'which is not the value of the page');
+    source.amount = 99;
+    first.type = 'changed';
+    assert.deepEqual(second, COINS, 'a change of the value or of an earlier payload does not change it');
+
+    // the properties are read once each, by their descriptors, not by a get of the object
+    const descriptorReads = [];
+    googletag.rewardPayload = new Proxy({ ...COINS }, {
+        getOwnPropertyDescriptor(target, key) {
+            descriptorReads.push(key);
+            return Reflect.getOwnPropertyDescriptor(target, key);
+        },
+        get(target, key) {
+            return key === 'amount' ? 'not a number' : Reflect.get(target, key);
+        },
+    });
+    const third = (await grantRewarded(googletag, log))?.payload;
+    assert.deepEqual(third, COINS, 'the payload has the values of the own data properties');
+    assert.deepEqual(descriptorReads.sort(), ['amount', 'type'], 'each property is read once');
+
+    let amountReads = 0;
+    googletag.rewardPayload = {
+        type: 'coins',
+        get amount() {
+            amountReads += 1;
+            return 20;
+        },
+    };
+    assert.strictEqual((await grantRewarded(googletag, log))?.payload, null, 'an amount of a getter gives null');
+    assert.strictEqual(amountReads, 0, 'and the getter is not called');
+
+    googletag.rewardPayload = Object.create({ ...COINS });
+    assert.strictEqual((await grantRewarded(googletag, log))?.payload, null, 'inherited properties give null');
+
+    // the descriptor of a getter has no own `value`, so one which it inherits, e.g. set on `Object.prototype`
+    // by the page, is not taken for the value of the property
+    googletag.rewardPayload = Object.defineProperty({ type: 'coins' }, 'amount', { get: () => 20 });
+    let inherited;
+    try {
+        // eslint-disable-next-line no-extend-native
+        Object.defineProperty(Object.prototype, 'value', { configurable: true, writable: true, value: 20 });
+        inherited = (await grantRewarded(googletag, log))?.payload;
+    } finally {
+        delete Object.prototype.value;
+    }
+    assert.strictEqual(inherited, null, 'a getter gives null also if descriptors inherit a value');
+
+    googletag.rewardPayload = { type: '', amount: -5 };
+    assert.deepEqual(
+        (await grantRewarded(googletag, log))?.payload,
+        { type: '', amount: -5 },
+        'any string type and any finite amount are passed on',
+    );
+});
+
+/**
+ * Runs the rules of `set-constant` and the mock in the given order, grants a reward and returns its payload.
+ *
+ * @param {Array<string[]>} rules Arguments of the rules.
+ * @param {boolean} isMockFirst Whether the mock runs before the rules, otherwise after them.
+ * @returns {Promise<{payload: object|null|undefined, type: unknown, amount: unknown}>} The payload, and the type
+ * and the amount which the page reads from `googletag.rewardPayload`.
+ */
+const grantWithSetConstant = async (rules, isMockFirst) => {
+    if (isMockFirst) {
+        evalWrapper(redirects.getRedirect(name).content);
+    }
+    rules.forEach((args) => {
+        evalWrapper(window.scriptlets.invoke({ name: 'set-constant', args }));
+    });
+    if (!isMockFirst) {
+        evalWrapper(redirects.getRedirect(name).content);
+    }
+    const { googletag } = window;
+    const log = recordEvents(googletag);
+    const event = await grantRewarded(googletag, log);
+    const result = {
+        payload: event?.payload,
+        type: googletag.rewardPayload?.type,
+        amount: googletag.rewardPayload?.amount,
+    };
+    clearGlobalProps('googletag');
+    return result;
+};
+
+// Plain set-constant rules, which any filter list may have, trap the properties by getters,
+// e.g. example.org#%#//scriptlet('set-constant', 'googletag.rewardPayload', 'emptyObj')
+// with example.org#%#//scriptlet('set-constant', 'googletag.rewardPayload.type', 'yes')
+// and example.org#%#//scriptlet('set-constant', 'googletag.rewardPayload.amount', '20')
+test('set-constant rules of googletag.rewardPayload give null, unlike trusted-set-constant', async (assert) => {
+    const composed = [
+        ['googletag.rewardPayload', 'emptyObj'],
+        ['googletag.rewardPayload.type', 'yes'],
+        ['googletag.rewardPayload.amount', '20'],
+    ];
+    const withProxyTrap = [
+        ['googletag.rewardPayload', 'emptyObj', '', '', 'true'],
+        ['googletag.rewardPayload.type', 'yes', '', '', 'true'],
+        ['googletag.rewardPayload.amount', '20', '', '', 'true'],
+    ];
+    const cases = [
+        ['the rules before the mock', composed, false],
+        ['the rules after the mock', composed, true],
+        ['the rules with setProxyTrap before the mock', withProxyTrap, false],
+        ['the rules with setProxyTrap after the mock', withProxyTrap, true],
+    ];
+    // eslint-disable-next-line no-restricted-syntax
+    for (const [label, rules, isMockFirst] of cases) {
+        // eslint-disable-next-line no-await-in-loop
+        const result = await grantWithSetConstant(rules, isMockFirst);
+        assert.deepEqual(
+            { type: result.type, amount: result.amount },
+            { type: 'yes', amount: 20 },
+            `${label} set the type and the amount`,
+        );
+        assert.strictEqual(result.payload, null, `${label} give the payload null`);
+    }
+
+    evalWrapper(window.scriptlets.invoke({
+        name: 'trusted-set-constant',
+        args: ['googletag.rewardPayload', '{"type":"coins","amount":20}'],
+    }));
+    evalWrapper(redirects.getRedirect(name).content);
+    const { googletag } = window;
+    const event = await grantRewarded(googletag, recordEvents(googletag));
+    assert.deepEqual(event?.payload, COINS, 'the trusted-set-constant rule gives the payload');
+});
+
+test('googletag.rewardPayload is not read for a slot destroyed before its grant', async (assert) => {
+    evalWrapper(redirects.getRedirect(name).content);
+    const { googletag } = window;
+    // e.g. a getter of the page which gives the next reward of a list on each read
+    const rewards = [{ ...COINS }, { type: 'gems', amount: 100 }];
+    let reads = 0;
+    Object.defineProperty(googletag, 'rewardPayload', {
+        configurable: true,
+        get() {
+            reads += 1;
+            return rewards.shift();
+        },
+    });
+    const first = defineRewarded(googletag);
+    const second = defineRewarded(googletag, '/1234567/second');
+    // each ready event is made visible, and the first slot is destroyed right after, before its grant
+    googletag.pubads().addEventListener('rewardedSlotReady', (event) => {
+        event.makeRewardedVisible();
+        if (event.slot === first) {
+            googletag.destroySlots([first]);
+        }
+    });
+    const log = recordEvents(googletag);
+    const otherListenerEvents = [];
+    googletag.pubads().addEventListener('rewardedSlotGranted', (event) => {
+        otherListenerEvents.push(event);
+    });
+    const clock = stubRewardClock(true);
+    try {
+        googletag.display(first);
+        googletag.display(second);
+        await waitForEvents();
+        clock.runHeld();
+    } finally {
+        clock.restore();
+    }
+    const grants = log.filter((entry) => entry.name === 'rewardedSlotGranted');
+    assert.deepEqual(grants.map((entry) => entry.event.slot), [second], 'only the slot which is kept is granted');
+    assert.deepEqual(grants[0]?.event.payload, COINS, 'with the first reward of the getter');
+    assert.strictEqual(otherListenerEvents[0], grants[0]?.event, 'all listeners of the grant get the same event');
+    assert.strictEqual(reads, 1, 'the getter is read once, for the grant');
+});
+
+test('A getter of googletag.rewardPayload which destroys the slot cancels the grant', async (assert) => {
+    evalWrapper(redirects.getRedirect(name).content);
+    const { googletag } = window;
+    const slot = defineRewarded(googletag);
+    let reads = 0;
+    Object.defineProperty(googletag, 'rewardPayload', {
+        configurable: true,
+        get() {
+            reads += 1;
+            googletag.destroySlots([slot]);
+            return { ...COINS };
+        },
+    });
+    const log = recordEvents(googletag);
+    const clock = stubRewardClock(true);
+    try {
+        googletag.display(slot);
+        await waitForEvents();
+        assert.true(log[0]?.event.makeRewardedVisible(), 'the ad is made visible');
+        clock.runHeld();
+    } finally {
+        clock.restore();
+    }
+    assert.strictEqual(reads, 1, 'the getter is read for the grant');
+    assert.deepEqual(namesOf(log), ['rewardedSlotReady'], 'nothing is fired after the getter destroys the slot');
+});
+
+test('An invalid googletag.rewardPayload gives the payload null', async (assert) => {
+    evalWrapper(redirects.getRedirect(name).content);
+    const { googletag } = window;
+    const log = recordEvents(googletag);
+    const invalidValues = [
+        ['undefined', undefined],
+        ['null', null],
+        ['a string', 'coins'],
+        ['a number', 20],
+        ['an empty array', []],
+        ['an array with the type and the amount', Object.assign(['coins', 20], COINS)],
+        ['a function with the type and the amount', Object.assign(() => {}, COINS)],
+        ['an object without an amount', { type: 'coins' }],
+        ['an object without a type', { amount: 20 }],
+        ['a type which is not a string', { type: 1, amount: 20 }],
+        ['an amount which is a string', { type: 'coins', amount: '20' }],
+        ['an amount of NaN', { type: 'coins', amount: NaN }],
+        ['an amount of Infinity', { type: 'coins', amount: Infinity }],
+        ['an amount of null', { type: 'coins', amount: null }],
+    ];
+    // eslint-disable-next-line no-restricted-syntax
+    for (const [label, value] of invalidValues) {
+        googletag.rewardPayload = value;
+        // eslint-disable-next-line no-await-in-loop
+        const event = await grantRewarded(googletag, log);
+        assert.strictEqual(event?.payload, null, `${label} gives null`);
+    }
+});
+
+test('A getter of googletag.rewardPayload which throws gives null, and nothing is thrown', async (assert) => {
+    evalWrapper(redirects.getRedirect(name).content);
+    const { googletag } = window;
+    const log = recordEvents(googletag);
+    const throwing = () => {
+        throw new Error('getter of the page');
+    };
+    const cases = [
+        ['rewardPayload', () => {
+            Object.defineProperty(googletag, 'rewardPayload', { configurable: true, get: throwing });
+        }],
+        ['type', () => {
+            Object.defineProperty(googletag, 'rewardPayload', {
+                configurable: true,
+                value: Object.defineProperty({ amount: 20 }, 'type', { get: throwing }),
+            });
+        }],
+        ['amount', () => {
+            Object.defineProperty(googletag, 'rewardPayload', {
+                configurable: true,
+                value: Object.defineProperty({ type: 'coins' }, 'amount', { get: throwing }),
+            });
+        }],
+        ['the descriptor', () => {
+            Object.defineProperty(googletag, 'rewardPayload', {
+                configurable: true,
+                value: new Proxy({ ...COINS }, { getOwnPropertyDescriptor: throwing }),
+            });
+        }],
+    ];
+    const nativeOnError = window.onerror;
+    const uncaught = [];
+    try {
+        window.onerror = (message) => {
+            uncaught.push(message);
+            return true;
+        };
+        // eslint-disable-next-line no-restricted-syntax
+        for (const [property, setUp] of cases) {
+            setUp();
+            const count = log.length;
+            let result;
+            try {
+                // eslint-disable-next-line no-await-in-loop
+                result = await grantRewarded(googletag, log);
+            } catch (e) {
+                result = e;
+            }
+            assert.strictEqual(result?.payload, null, `a getter of ${property} which throws gives null`);
+            assert.deepEqual(
+                namesOf(log.slice(count)),
+                ['rewardedSlotReady', ...REWARD_EVENTS],
+                'and the reward events are fired',
+            );
+        }
+    } finally {
+        window.onerror = nativeOnError;
+    }
+    assert.deepEqual(uncaught, [], 'no error is uncaught on the page');
+});
+
+// Google's sample "Display a rewarded ad" with the scriptlet at document start and the rule of the payload:
+// https://googleads.github.io/google-publisher-tag-samples/display-rewarded-ad/js/demo.html
+test('Google\'s rewarded sample started during loading shows the offer and the reward', async (assert) => {
+    const restoreReadyState = stubReadyState('loading');
+    const clock = stubRewardClock(true);
+    try {
+        evalWrapper(window.scriptlets.invoke({
+            name: 'trusted-set-constant',
+            args: ['googletag.rewardPayload', '{"type":"coins","amount":20}'],
+        }));
+        evalWrapper(window.scriptlets.invoke({ name }));
+
+        // the script in the head of the sample, whose functions look up the elements of its body
+        window.googletag = window.googletag || { cmd: [] };
+        let rewardedSlot;
+        let rewardPayload;
+        const byId = (id) => document.getElementById(id);
+        const displayModal = (type = '', message = '') => {
+            byId('modal').removeAttribute('data-type');
+            if (type) {
+                byId('modalMessage').textContent = message;
+                byId('modal').setAttribute('data-type', type);
+            }
+        };
+        const updateStatus = (message) => {
+            byId('status').textContent = message;
+        };
+        const dismissRewardedAd = () => {
+            if (rewardPayload) {
+                displayModal('grant', `You have been rewarded ${rewardPayload.amount} ${rewardPayload.type}!`);
+                rewardPayload = null;
+            } else {
+                displayModal();
+            }
+            updateStatus('Rewarded ad has been closed.');
+            if (rewardedSlot) {
+                window.googletag.destroySlots([rewardedSlot]);
+            }
+        };
+        window.googletag.cmd.push(() => {
+            const { googletag } = window;
+            rewardedSlot = googletag.defineOutOfPageSlot(
+                '/22639388115/rewarded_web_example',
+                googletag.enums.OutOfPageFormat.REWARDED,
+            );
+            rewardedSlot.addService(googletag.pubads());
+            googletag.pubads().addEventListener('rewardedSlotReady', (event) => {
+                updateStatus('Rewarded ad slot is ready.');
+                byId('watchAdButton').onclick = () => {
+                    event.makeRewardedVisible();
+                    displayModal();
+                    updateStatus('Rewarded ad is active.');
+                };
+                displayModal('reward', 'Watch an ad to receive a special reward?');
+            });
+            googletag.pubads().addEventListener('rewardedSlotClosed', dismissRewardedAd);
+            googletag.pubads().addEventListener('rewardedSlotGranted', (event) => {
+                rewardPayload = event.payload;
+                updateStatus('Reward granted.');
+            });
+            googletag.enableServices();
+            googletag.display(rewardedSlot);
+        });
+        await waitForEvents();
+
+        // the body of the sample is parsed
+        const body = addElement('rewarded-sample');
+        body.innerHTML = '<h1 id="status"></h1><div id="modal"><p id="modalMessage"></p>'
+            + '<input type="button" id="watchAdButton" value="Yes"></div>';
+        await finishParsing(restoreReadyState, []);
+        await sleep(0);
+        assert.strictEqual(byId('status').textContent, 'Rewarded ad slot is ready.', 'the ad is ready');
+        assert.strictEqual(byId('modal').getAttribute('data-type'), 'reward', 'the offer is shown');
+
+        // the user clicks "Yes"
+        byId('watchAdButton').click();
+        assert.strictEqual(byId('status').textContent, 'Rewarded ad is active.', 'the ad is active');
+        clock.runHeld();
+        assert.strictEqual(byId('modal').getAttribute('data-type'), 'grant', 'the reward is shown');
+        assert.strictEqual(byId('modalMessage').textContent, 'You have been rewarded 20 coins!', 'with the payload');
+        assert.strictEqual(byId('status').textContent, 'Rewarded ad has been closed.', 'the ad is closed');
+    } finally {
+        clock.restore();
+        restoreReadyState();
     }
 });

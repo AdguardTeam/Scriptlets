@@ -73,10 +73,14 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
   for a format of `googletag.enums.OutOfPageFormat` which the mock does not support, e.g. a web interstitial
   or an anchor ad, as GPT does on a page which does not support the format [#591].
 - `googletagservices-gpt` redirect resource and scriptlet grant rewarded ads of Google Publisher Tag without an ad:
-  for `googletag.enums.OutOfPageFormat.REWARDED`, `rewardedSlotReady` is fired, and `rewardedSlotGranted`,
-  `rewardedSlotVideoCompleted` and `rewardedSlotClosed` 5 s after the page calls `makeRewardedVisible()`.
+  for `googletag.enums.OutOfPageFormat.REWARDED`, `rewardedSlotReady` is fired once the document is parsed,
+  and `rewardedSlotGranted`, `rewardedSlotVideoCompleted` and `rewardedSlotClosed` 5 s after the page calls
+  `makeRewardedVisible()`.
   A site whose server needs more time can get another delay in milliseconds by `googletag.rewardDelayMs`,
   e.g. `example.org#%#//scriptlet('set-constant', 'googletag.rewardDelayMs', '15000')` [#591].
+- `googletagservices-gpt` redirect resource and scriptlet pass the reward which a `trusted-set-constant` rule sets
+  as `googletag.rewardPayload`, e.g. `{"type":"coins","amount":20}`, as the `payload` of `rewardedSlotGranted`,
+  for sites which show the reward [#591].
 - `googletagservices-gpt` redirect resource and scriptlet keep the mock of an earlier run, e.g. of the scriptlet
   when the redirect resource runs later, so event listeners and slots of the page are not lost.
 - `engines` in `package.json`: added the `node` requirement `>=22.23.5`,
