@@ -664,7 +664,7 @@ export function GoogleTagServicesGpt(source) {
     // The enums of GPT m202612070101 (the same in 202612040101), in its order
     googletag.enums = {
         OutOfPageFormat: createEnum({
-            REWARDED: 4,
+            REWARDED,
             TOP_ANCHOR: 2,
             BOTTOM_ANCHOR: 3,
             INTERSTITIAL: 5,
