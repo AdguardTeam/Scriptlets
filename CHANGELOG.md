@@ -71,6 +71,7 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
   because Node.js 22.23.4 is the first version with the fix for
   CVE-2026-111497. This drops Node.js < 22.23.5 for package consumers and needs
   a major release.
+- `@adguard/agtree` in `package.json`: updated to `5.0.0`.
 
 ### Deprecated
 
