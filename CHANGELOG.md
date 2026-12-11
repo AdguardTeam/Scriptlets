@@ -16,8 +16,6 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ### Changed
 
-- `@adguard/agtree` in `package.json`: updated to `5.0.1`.
-
 ### Deprecated
 
 ### Removed
@@ -25,6 +23,12 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 ### Fixed
 
 ### Security
+
+## [3.0.1] - 2026-12-11
+
+### Changed
+
+- `@adguard/agtree` in `package.json`: updated to `5.0.1`.
 
 ## [3.0.0] - 2026-12-10
 
@@ -1504,7 +1508,8 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 [Trusted Types API]: https://developer.mozilla.org/docs/Web/API/Trusted_Types_API
 
-[Unreleased]: https://github.com/AdguardTeam/Scriptlets/compare/v3.0.0...HEAD
+[Unreleased]: https://github.com/AdguardTeam/Scriptlets/compare/v3.0.1...HEAD
+[3.0.1]: https://github.com/AdguardTeam/Scriptlets/compare/v3.0.0...v3.0.1
 [3.0.0]: https://github.com/AdguardTeam/Scriptlets/compare/v2.6.0...v3.0.0
 [2.6.0]: https://github.com/AdguardTeam/Scriptlets/compare/v2.5.1...v2.6.0
 [2.5.1]: https://github.com/AdguardTeam/Scriptlets/compare/v2.5.0...v2.5.1
