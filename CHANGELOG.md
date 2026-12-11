@@ -16,6 +16,8 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ### Changed
 
+- `@adguard/agtree` in `package.json`: updated to `5.0.1`.
+
 ### Deprecated
 
 ### Removed
