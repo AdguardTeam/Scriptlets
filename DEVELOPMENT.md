@@ -8,11 +8,11 @@ Redirect Resources library.
 
 ### Required Tools
 
-| Tool      | Version           | Notes                        |
-| --------- | ----------------- | ---------------------------- |
-| [Node.js] | 22.23.5           | Use [nvm] to manage versions |
-| [pnpm]    | >=12.26.0 and <13 | Package manager              |
-| [Git]     | Latest            | Version control              |
+| Tool      | Version       | Notes                        |
+| --------- | ------------- | ---------------------------- |
+| [Node.js] | 22.23.5       | Use [nvm] to manage versions |
+| [pnpm]    | >=12.26.0 <13 | Package manager              |
+| [Git]     | Latest        | Version control              |
 
 > **Note**: Development is tested on macOS and Linux. Windows users should use
 > WSL or a virtual machine.

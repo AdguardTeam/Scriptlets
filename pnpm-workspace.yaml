@@ -28,6 +28,9 @@ allowBuilds:
   # esbuild uses its postinstall script to set up the platform binary. Both
   # versions come from transitive dependencies (tsx and vitest).
   esbuild: true
+  # fsevents is an optional macOS dependency of chokidar. Its install script
+  # builds a native watcher with node-gyp, so it is not needed.
+  fsevents: false
   # puppeteer uses its postinstall script to install Chrome. The QUnit stages
   # need the browser, and the puppeteer image has it pre-installed.
   puppeteer: true
