@@ -16,13 +16,42 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ### Changed
 
+- `googletagservices-gpt` redirect resource and scriptlet set `googletag.enums` and `googletag._loaded_`,
+  as pages detect the mock by them [#591].
+- `googletag.defineOutOfPageSlot()` of `googletagservices-gpt` redirect resource and scriptlet returns `null`
+  for a format of `googletag.enums.OutOfPageFormat` which the mock does not support, e.g. a web interstitial
+  or an anchor ad, as GPT does on a page which does not support the format [#591].
+- `googletagservices-gpt` redirect resource and scriptlet grant rewarded ads with no ad: `rewardedSlotReady` is fired
+  after `display()` of its slot or, with initial load disabled, the next `refresh()`, and `rewardedSlotGranted`,
+  `rewardedSlotVideoCompleted` and `rewardedSlotClosed` 5 s after the page calls `makeRewardedVisible()` [#591].
+- `googletagservices-gpt` redirect resource and scriptlet pass the reward which a `trusted-set-constant` rule sets
+  as `googletag.rewardPayload`, e.g. `{"type":"coins","amount":20}`, as the `payload` of `rewardedSlotGranted`,
+  for sites which show the reward [#591].
+- `googletagservices-gpt` redirect resource and scriptlet keep the mock of an earlier run, e.g. of the scriptlet
+  when the redirect resource runs later, so event listeners and slots of the page are not lost.
+
 ### Deprecated
 
 ### Removed
 
 ### Fixed
 
+- Pages can display separate out-of-page slots by their div ids with the `googletagservices-gpt`
+  redirect resource and scriptlet [#591].
+- `googletag.destroySlots()` of `googletagservices-gpt` redirect resource and scriptlet, called with an array
+  of slots, destroys only those slots, so the other slots of the page can still be displayed.
+- Event listeners of the page are all called by `googletagservices-gpt` redirect resource and scriptlet,
+  also after one of them throws.
+
 ### Security
+
+[#591]: https://github.com/AdguardTeam/Scriptlets/issues/591
+
+## [3.0.1] - 2026-12-11
+
+### Changed
+
+- `@adguard/agtree` in `package.json`: updated to `5.0.1`.
 
 ## [3.0.0] - 2026-12-10
 
@@ -1502,7 +1531,8 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 [Trusted Types API]: https://developer.mozilla.org/docs/Web/API/Trusted_Types_API
 
-[Unreleased]: https://github.com/AdguardTeam/Scriptlets/compare/v3.0.0...HEAD
+[Unreleased]: https://github.com/AdguardTeam/Scriptlets/compare/v3.0.1...HEAD
+[3.0.1]: https://github.com/AdguardTeam/Scriptlets/compare/v3.0.0...v3.0.1
 [3.0.0]: https://github.com/AdguardTeam/Scriptlets/compare/v2.6.0...v3.0.0
 [2.6.0]: https://github.com/AdguardTeam/Scriptlets/compare/v2.5.1...v2.6.0
 [2.5.1]: https://github.com/AdguardTeam/Scriptlets/compare/v2.5.0...v2.5.1
