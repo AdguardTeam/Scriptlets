@@ -25,6 +25,7 @@ concurrency:
 jobs:
   ci:
     name: all-tests-passed
+    if: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
     runs-on: team-extensions
     permissions:
       # Least privilege: CI only checks out and builds; it never pushes from
@@ -60,3 +61,70 @@ jobs:
         with:
           name: npm-package
           path: artifacts/scriptlets.tgz
+
+  browserstack-smoke:
+    name: BrowserStack smoke
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: team-extensions
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    concurrency:
+      group: browserstack-ext-scriptlets-buildkit
+      cancel-in-progress: false
+    outputs:
+      has-browserstack: ${{ steps.credentials.outputs.available }}
+      watchdog-minutes: ${{ steps.smoke-outputs.outputs.watchdog-minutes }}
+      job-timeout-minutes: ${{ steps.smoke-outputs.outputs.job-timeout-minutes }}
+    steps:
+      - name: Check BrowserStack credentials
+        id: credentials
+        env:
+          BROWSERSTACK_USER: ${{ secrets.BROWSERSTACK_USER }}
+          BROWSERSTACK_PASSWORD: ${{ secrets.BROWSERSTACK_PASSWORD }}
+        run: |
+          if [ -n "$BROWSERSTACK_USER" ] && [ -n "$BROWSERSTACK_PASSWORD" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set dev version
+        uses: >-
+          AdGuardSoftwareLimited/ext-shared-actions/.github/actions/set-dev-version@master
+
+      - name: Skip BrowserStack tests
+        if: ${{ steps.credentials.outputs.available != 'true' }}
+        run: echo "::warning::BrowserStack tests skipped — BROWSERSTACK_USER or BROWSERSTACK_PASSWORD is not configured"
+
+      - name: Run BrowserStack smoke
+        if: ${{ steps.credentials.outputs.available == 'true' }}
+        env:
+          BROWSERSTACK_USER: ${{ secrets.BROWSERSTACK_USER }}
+          BROWSERSTACK_KEY: ${{ secrets.BROWSERSTACK_PASSWORD }}
+        run: >-
+          DOCKER_BUILDKIT=1 docker build --progress plain
+          --target browserstack-smoke-output
+          --output ./artifacts/browserstack-smoke
+          --no-cache-filter browserstack-smoke
+          --secret id=BROWSERSTACK_USER,env=BROWSERSTACK_USER
+          --secret id=BROWSERSTACK_KEY,env=BROWSERSTACK_KEY
+          .
+
+      - name: Read BrowserStack smoke timeouts
+        id: smoke-outputs
+        if: ${{ steps.credentials.outputs.available == 'true' }}
+        run: |
+          echo "watchdog-minutes=$(jq -r '."watchdog-minutes"' ./artifacts/browserstack-smoke/browserstack-smoke.json)" >> "$GITHUB_OUTPUT"
+          echo "job-timeout-minutes=$(jq -r '."job-timeout-minutes"' ./artifacts/browserstack-smoke/browserstack-smoke.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Upload BrowserStack smoke report
+        if: ${{ steps.credentials.outputs.available == 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: browserstack-smoke
+          path: artifacts/browserstack-smoke
+          if-no-files-found: error
