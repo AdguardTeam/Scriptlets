@@ -1,7 +1,6 @@
 import {
     hit,
     logMessage,
-    nativeIsNaN,
     isCookieSetWithValue,
     serializeCookie,
     isValidCookiePath,
@@ -45,9 +44,13 @@ import {
  *     - `1day` keyword for setting expiration date to one day
  * - `path` — optional, argument for setting cookie path, defaults to `/`; possible values:
  *     - `/` — root path
- *     - `none` — to set no path at all
- * - `domain` — optional, cookie domain, if not set origin will be set as domain,
- *              if the domain does not match the origin, the cookie will not be set
+ *     - `none` — to set no path at all, so the browser uses its default path, i.e. the directory of the page
+ * - `domain` — optional, cookie domain, if not set the cookie is set without a domain,
+ *              i.e. only for the host of the page and not for its subdomains,
+ *              if the origin of the page does not contain the domain, the cookie will not be set
+ *
+ *   For either supported path value, a `__Host-` cookie uses Path `/` and stays on the page's host:
+ *   a supplied domain is only checked against the origin and is not set on such a cookie.
  *
  * > Note that the scriptlet does not encode cookie names and values.
  * > As a result, if a cookie's name or value includes `;`,
@@ -174,7 +177,6 @@ trustedSetCookieReload.primaryName = trustedSetCookieReloadNames[0];
 trustedSetCookieReload.injections = [
     hit,
     logMessage,
-    nativeIsNaN,
     isCookieSetWithValue,
     serializeCookie,
     isValidCookiePath,

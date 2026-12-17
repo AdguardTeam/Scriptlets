@@ -28,8 +28,6 @@ export type ChainInfo = {
     chain?: string;
 };
 
-export type StorageItemValue = string | number | undefined | boolean;
-
 /**
  * Utility type to replace return type of methods in object by its key.
  *

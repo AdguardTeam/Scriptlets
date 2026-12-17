@@ -7,6 +7,7 @@ export * from './adjust-set-utils';
 export * from './array-utils';
 export * from './attribute-utils';
 export * from './cookie-utils';
+export * from './limited-value-utils';
 export * from './noop-utils';
 export * from './number-utils';
 export * from './object-utils';

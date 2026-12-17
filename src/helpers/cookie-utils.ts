@@ -1,5 +1,3 @@
-import { nativeIsNaN } from './number-utils';
-
 /**
  * Checks whether the input path is supported
  *
@@ -85,80 +83,6 @@ export const serializeCookie = (
     }
 
     return resultCookie;
-};
-
-/**
- * Gets supported cookie value
- *
- * @param value input cookie value
- * @returns valid cookie string if ok OR null if not
- */
-export const getLimitedCookieValue = (value: string): string | number | null => {
-    if (!value) {
-        return null;
-    }
-
-    const allowedCookieValues = new Set([
-        'true',
-        't',
-        'false',
-        'f',
-        'yes',
-        'y',
-        'no',
-        'n',
-        'ok',
-        'on',
-        'off',
-        'accept',
-        'accepted',
-        'notaccepted',
-        'reject',
-        'rejected',
-        'allow',
-        'allowed',
-        'disallow',
-        'deny',
-        'denied',
-        'enable',
-        'enabled',
-        'disable',
-        'disabled',
-        'necessary',
-        'required',
-        'hide',
-        'hidden',
-        'essential',
-        'nonessential',
-        'checked',
-        'unchecked',
-        'forbidden',
-        'forever',
-        'declined',
-        'mandatory',
-        'all',
-    ]);
-
-    let validValue;
-    if (allowedCookieValues.has(value.toLowerCase())) {
-        validValue = value;
-    } else if (value === 'emptyArr') {
-        validValue = '[]';
-    } else if (value === 'emptyObj') {
-        validValue = '{}';
-    } else if (/^\d+$/.test(value)) {
-        validValue = parseFloat(value);
-        if (nativeIsNaN(validValue)) {
-            return null;
-        }
-        if (Math.abs(validValue) < 0 || Math.abs(validValue) > 32767) {
-            return null;
-        }
-    } else {
-        return null;
-    }
-
-    return validValue;
 };
 
 /**

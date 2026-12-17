@@ -1,9 +1,8 @@
 import {
     hit,
     logMessage,
-    nativeIsNaN,
     isCookieSetWithValue,
-    getLimitedCookieValue,
+    getLimitedValue,
     serializeCookie,
     isValidCookiePath,
     getCookiePath,
@@ -24,36 +23,16 @@ import {
  * ```
  *
  * - `name` — required, cookie name to be set
- * - `value` — required, cookie value; possible values:
- *     - positive decimal integer `<= 32767`
- *     - one of the predefined constants in any case variation:
- *         - `true` / `t`
- *         - `false` / `f`
- *         - `yes` / `y`
- *         - `no` / `n`
- *         - `ok`
- *         - `on` / `off`
- *         - `all`
- *         - `accept`/ `accepted` / `notaccepted`
- *         - `reject` / `rejected`
- *         - `allow` / `allowed`
- *         - `declined`
- *         - `disallow` / `deny` / `denied`
- *         - `enable` / `enabled`
- *         - `disable` / `disabled`
- *         - `mandatory`
- *         - `necessary` / `required`
- *         - `hide` / `hidden`
- *         - `essential` / `nonessential`
- *         - `checked` / `unchecked`
- *         - `forbidden` / `forever`
- *         - `emptyArr` to set an empty array `[]`
- *         - `emptyObj` to set an empty object `{}`
+ * - `value` — required, cookie value; the same values as in [set-cookie](#set-cookie) are allowed
  * - `path` — optional, cookie path, defaults to `/`; possible values:
  *     - `/` — root path
- *     - `none` — to set no path at all
- * - `domain` — optional, cookie domain, if not set origin will be set as domain,
- *              if the domain does not match the origin, the cookie will not be set
+ *     - `none` — to set no path at all, so the browser uses its default path, i.e. the directory of the page
+ * - `domain` — optional, cookie domain, if not set the cookie is set without a domain,
+ *              i.e. only for the host of the page and not for its subdomains,
+ *              if the origin of the page does not contain the domain, the cookie will not be set
+ *
+ *   For either supported path value, a `__Host-` cookie uses Path `/` and stays on the page's host:
+ *   a supplied domain is only checked against the origin and is not set on such a cookie.
  *
  * > Note that the scriptlet does not encode a cookie name,
  * > e.g. name 'a:b' will be set as 'a:b' and not as 'a%3Ab'.
@@ -75,13 +54,15 @@ import {
  * @added v1.3.14.
  */
 export function setCookieReload(source, name, value, path = '/', domain = '') {
-    if (isCookieSetWithValue(document.cookie, name, value)) {
+    const validValue = getLimitedValue(value, 'cookie');
+    if (validValue === null) {
+        logMessage(source, `Invalid cookie value: '${value}'`);
         return;
     }
 
-    const validValue = getLimitedCookieValue(value);
-    if (validValue === null) {
-        logMessage(source, `Invalid cookie value: '${value}'`);
+    // Compare with the value which is written, e.g. '[]' for 'emptyArr',
+    // so the page is reloaded only once
+    if (isCookieSetWithValue(document.cookie, name, validValue)) {
         return;
     }
 
@@ -106,7 +87,7 @@ export function setCookieReload(source, name, value, path = '/', domain = '') {
 
     // Only reload the page if cookie was set
     // https://github.com/AdguardTeam/Scriptlets/issues/212
-    if (isCookieSetWithValue(document.cookie, name, value)) {
+    if (isCookieSetWithValue(document.cookie, name, validValue)) {
         window.location.reload();
     }
 }
@@ -125,9 +106,8 @@ setCookieReload.primaryName = setCookieReloadNames[0];
 setCookieReload.injections = [
     hit,
     logMessage,
-    nativeIsNaN,
     isCookieSetWithValue,
-    getLimitedCookieValue,
+    getLimitedValue,
     serializeCookie,
     isValidCookiePath,
     getCookiePath,

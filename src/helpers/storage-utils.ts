@@ -1,7 +1,5 @@
-import { nativeIsNaN } from './number-utils';
 import { logMessage } from './log-message';
 import { isValidStrPattern, toRegExp } from './string-utils';
-import { type StorageItemValue } from '../../types/types';
 import { type Source } from '../scriptlets';
 
 /**
@@ -56,59 +54,4 @@ export const removeStorageItem = (source: Source, storage: Storage, key: string)
         const message = `Unable to remove storage item due to: ${(e as Error).message}`;
         logMessage(source, message);
     }
-};
-
-/**
- * Gets supported storage item value
- *
- * @param  value input item value
- * @returns valid item value if ok OR null if not
- */
-export const getLimitedStorageItemValue = (value: string): StorageItemValue | null => {
-    if (typeof value !== 'string') {
-        throw new Error('Invalid value');
-    }
-
-    const allowedStorageValues = new Set([
-        'undefined',
-        'false',
-        'true',
-        'null',
-        '',
-        'yes',
-        'no',
-        'on',
-        'off',
-        'accept',
-        'accepted',
-        'reject',
-        'rejected',
-        'allowed',
-        'denied',
-        'forbidden',
-        'forever',
-    ]);
-
-    let validValue;
-    if (allowedStorageValues.has(value.toLowerCase())) {
-        validValue = value;
-    } else if (value === 'emptyArr') {
-        validValue = '[]';
-    } else if (value === 'emptyObj') {
-        validValue = '{}';
-    } else if (/^\d+$/.test(value)) {
-        validValue = parseFloat(value);
-        if (nativeIsNaN(validValue)) {
-            throw new Error('Invalid value');
-        }
-        if (Math.abs(validValue) > 32767) {
-            throw new Error('Invalid value');
-        }
-    } else if (value === '$remove$') {
-        validValue = '$remove$';
-    } else {
-        throw new Error('Invalid value');
-    }
-
-    return validValue;
 };

@@ -44,7 +44,8 @@ AdGuard/uBO/ABP syntaxes, and compatibility metadata.
 ```text
 scriptlets/
 ├── .github/
-│   └── workflows/            # GitHub Actions: ci, mirror, prepare/publish release
+│   └── workflows/            # GitHub Actions: ci, cleanup-merged-branch, mirror,
+│                             # prepare/publish release
 ├── scripts/                  # Build and utility scripts (build, test, wiki)
 ├── src/
 │   ├── converters/           # Rule syntax converters (ADG ↔ UBO ↔ ABP)
@@ -147,7 +148,11 @@ You MUST follow the following rules for EVERY task that you perform:
 - CI/CD runs on GitHub Actions (`.github/workflows/`): `ci.yml` uses the shared
   `set-dev-version` action before Docker builds, while `mirror.yml`,
   `prepare-release.yml`, and `publish-release.yml` delegate to shared reusable
-  workflows. `package.json` MUST NOT contain a committed `version` field.
+  workflows. `cleanup-merged-branch.yml` deletes a merged PR head branch via
+  `ext-shared-actions/delete-merged-branch.yml`, keeping `archive/*`,
+  `develop`, `dist`, `master`, and branches starting with `release`
+  (including `release-bump/<tag>`) or `hotfix`. `package.json` MUST NOT
+  contain a committed `version` field.
   Clean local builds derive the next patch `-dev` version from the latest
   released `CHANGELOG.md` heading. CI stamps that same development version,
   and release builds stamp the manually selected release version. The build
@@ -751,6 +756,22 @@ Project-specific rules:
     a command which a later run misses, e.g. one which the page adds without the `push()` of the mock,
     loses only its own effects, e.g. a callback of `getVisitorId`, which is accepted there; a mock whose
     commands do more, e.g. send a request as `cxense` does, has to weigh what a missed command loses.
+
+27. Values which the non-trusted cookie and storage scriptlets, i.e. `set-cookie`,
+    `set-cookie-reload`, `set-local-storage-item` and `set-session-storage-item`,
+    accept MUST be defined only in `getLimitedValue()` in
+    `src/helpers/limited-value-utils.ts`. A new value is added there once, for
+    both targets unless it can be written only to storage, with a case in
+    `tests/helpers/limited-value-utils.spec.ts`, and documented in the JSDoc of
+    `set-cookie`, or in the JSDoc of both storage scriptlets if it is
+    storage-only. The other scriptlets link to `set-cookie` instead of
+    repeating the list. The keyword lists in `getLimitedValue()` are kept
+    sorted alphabetically.
+
+    **Rationale**: Separate lists of cookie and storage values diverged, so
+    values such as `necessary` were accepted for cookies but rejected for
+    storage, see [#572](https://github.com/AdguardTeam/Scriptlets/issues/572).
+    Sorted lists make it easy to find a value and not to add it twice.
 
 ### III. Testing discipline
 

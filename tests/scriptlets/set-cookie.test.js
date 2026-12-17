@@ -76,6 +76,23 @@ const cookies = [
     ['__test-cookie_all', 'all'],
     ['__test-cookie_mandatory', 'mandatory'],
     ['__test-cookie_declined', 'declined'],
+    // the same as in uBO
+    ['__test-cookie_approved', 'approved'],
+    ['__test-cookie_disapproved', 'disapproved'],
+    ['__test-cookie_dismiss', 'dismiss'],
+    ['__test-cookie_dismissed', 'dismissed'],
+    ['__test-cookie_none', 'none'],
+    ['__test-cookie_functional', 'Functional'],
+    ['__test-cookie_granted', 'granted'],
+    ['__test-cookie_done', 'done'],
+    ['__test-cookie_decline', 'decline'],
+    ['__test-cookie_closed', 'closed'],
+    ['__test-cookie_next', 'next'],
+    ['__test-cookie_disagree', 'disagree'],
+    ['__test-cookie_agree', 'AGREE'],
+    ['__test-cookie_set', 'set'],
+    ['__test-cookie_unset', 'unset'],
+    ['__test-cookie_given', 'given'],
 ];
 
 test.each('Set cookie with valid value', cookies, (assert, [cName, cValue]) => {
@@ -111,25 +128,75 @@ test.each('Set cookie with valid value', cookies, (assert, [cName, cValue]) => {
     clearCookie(cName);
 });
 
-test('Set cookie with invalid value', (assert) => {
-    let cName = '__test2-cookie_approved';
-    let cValue = 'approved';
-    runScriptlet(name, [cName, cValue]);
-    assert.strictEqual(window.hit, undefined, 'Hit was not fired');
-    assert.strictEqual(document.cookie.includes(cName), false, 'Cookie has not been set');
-    assert.strictEqual(document.cookie.includes(cValue), false, 'Cookie has not been set');
+// integers are set as given, e.g. with leading zeros
+const integerCookies = [
+    ['__test-cookie_integer_1', '-1'],
+    ['__test-cookie_integer_2', '-32767'],
+    ['__test-cookie_integer_3', '-01'],
+    ['__test-cookie_integer_4', '-0'],
+    ['__test-cookie_integer_5', '32767'],
+    ['__test-cookie_integer_6', '00'],
+    ['__test-cookie_integer_7', '0010000'],
+];
 
-    cName = '__test2-cookie_dismiss';
-    cValue = 'dismiss';
+test.each('Set cookie with integer value', integerCookies, (assert, [cName, cValue]) => {
     runScriptlet(name, [cName, cValue]);
-    assert.strictEqual(window.hit, undefined, 'Hit was not fired');
-    assert.strictEqual(document.cookie.includes(cName), false, 'Cookie has not been set');
-    assert.strictEqual(document.cookie.includes(cValue), false, 'Cookie has not been set');
+    assert.strictEqual(window.hit, 'FIRED', 'Hit was fired');
+    assert.ok(
+        document.cookie.split('; ').includes(`${cName}=${cValue}`),
+        `Cookie is set to '${cValue}'`,
+    );
+    clearCookie(cName);
+});
 
-    cName = '__test2-cookie_pcbc';
-    cValue = '_pcbc';
+// values in double quotes are set with the quotes, as in uBO
+const quotedCookies = [
+    ['__test-cookie_quoted_1', '"no"'],
+    ['__test-cookie_quoted_2', '"Dismissed"'],
+    ['__test-cookie_quoted_3', '"1"'],
+    ['__test-cookie_quoted_4', '"-01"'],
+];
+
+test.each('Set cookie with value in double quotes', quotedCookies, (assert, [cName, cValue]) => {
+    runScriptlet(name, [cName, cValue]);
+    assert.strictEqual(window.hit, 'FIRED', 'Hit was fired');
+    assert.ok(
+        document.cookie.split('; ').includes(`${cName}=${cValue}`),
+        `Cookie is set to '${cValue}'`,
+    );
+    clearCookie(cName);
+});
+
+const invalidCookieValues = [
+    'approve',
+    'dismis',
+    '_pcbc',
+    '32768',
+    '-32768',
+    '--1',
+    '-1.5',
+    '+1',
+    'EMPTYARR',
+    // quotes are not removed from aliases, and the range is checked without the quotes
+    '"emptyArr"',
+    '"32768"',
+    '"no',
+    '""no""',
+    // values which are allowed only for storage scriptlets
+    'undefined',
+    'null',
+    '$remove$',
+    '',
+    '[]',
+    '{}',
+    '""',
+];
+
+test.each('Set cookie with invalid value', invalidCookieValues, (assert, cValue) => {
+    // cookie name is unique, as a value, e.g. empty string, may be a part of any other cookie
+    const cName = `__test2-cookie_invalid_${invalidCookieValues.indexOf(cValue)}`;
     runScriptlet(name, [cName, cValue]);
     assert.strictEqual(window.hit, undefined, 'Hit was not fired');
     assert.strictEqual(document.cookie.includes(cName), false, 'Cookie has not been set');
-    assert.strictEqual(document.cookie.includes(cValue), false, 'Cookie has not been set');
+    clearCookie(cName);
 });

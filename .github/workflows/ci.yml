@@ -7,6 +7,7 @@ on:
   push:
     branches:
       - master
+  workflow_dispatch:
 
 # Concurrency is PER-REF so that different PRs' CI runs never cancel each
 # other. `cancel-in-progress: true` ensures only the latest push to a given
@@ -23,7 +24,7 @@ concurrency:
 
 jobs:
   ci:
-    name: CI
+    name: all-tests-passed
     runs-on: team-extensions
     permissions:
       # Least privilege: CI only checks out and builds; it never pushes from

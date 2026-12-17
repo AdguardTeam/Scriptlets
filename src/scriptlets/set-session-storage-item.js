@@ -1,10 +1,9 @@
 import {
     hit,
     logMessage,
-    nativeIsNaN,
     setStorageItem,
     removeStorageItem,
-    getLimitedStorageItemValue,
+    getLimitedValue,
     isValidStrPattern,
     toRegExp,
 } from '../helpers';
@@ -29,30 +28,20 @@ import {
  * ```
  *
  * - `key` — required, key name to be set. Should be a string for setting,
- *   but it also can be a regular expression for removing items from localStorage.
+ *   but it also can be a regular expression for removing items from sessionStorage.
  * - `value` — required, key value; possible values:
- *     - positive decimal integer `<= 32767`
- *     - one of the predefined constants in any case variation:
+ *     - any value allowed in [set-cookie](#set-cookie), e.g. `1`, `true`, `necessary` or `emptyArr`
+ *     - one of the following constants in any case variation, stored as text in the given case, e.g. `NULL` as `NULL`:
  *         - `undefined`
- *         - `false`
- *         - `true`
  *         - `null`
- *         - `emptyObj` — empty object
- *         - `emptyArr` — empty array
- *         - `''` — empty string
- *         - `yes`
- *         - `no`
- *         - `on`
- *         - `off`
- *         - `accept`
- *         - `accepted`
- *         - `reject`
- *         - `rejected`
- *         - `allowed`
- *         - `denied`
- *         - `$remove$` — remove specific item from sessionStorage
- *         - `forbidden`
- *         - `forever`
+ *     - one of the following constants, stored as text:
+ *         - `[]` — empty array
+ *         - `{}` — empty object
+ *         - `""` — empty string in double quotes
+ *     - `undefined`, `null`, `[]`, `{}` and `""` in double quotes, e.g. `"null"` or `"[]"`, stored with the quotes
+ *     - `''` — empty string; it should be specified explicitly, as the item is not set if the value is omitted
+ *     - `$remove$` in exact case — remove specific item from sessionStorage;
+ *       other case variations, e.g. `$REMOVE$`, and `"$remove$"` in quotes are not allowed
  *
  * ### Examples
  *
@@ -78,10 +67,9 @@ export function setSessionStorageItem(source, key, value) {
         return;
     }
 
-    let validValue;
-    try {
-        validValue = getLimitedStorageItemValue(value);
-    } catch {
+    // Empty string is a valid value, so it should not be checked as falsy
+    const validValue = getLimitedValue(value, 'storage');
+    if (validValue === null) {
         logMessage(source, `Invalid storage item value: '${value}'`);
         return;
     }
@@ -109,10 +97,9 @@ setSessionStorageItem.primaryName = setSessionStorageItemNames[0];
 setSessionStorageItem.injections = [
     hit,
     logMessage,
-    nativeIsNaN,
     setStorageItem,
     removeStorageItem,
-    getLimitedStorageItemValue,
+    getLimitedValue,
     // following helpers are needed for helpers above
     isValidStrPattern,
     toRegExp,

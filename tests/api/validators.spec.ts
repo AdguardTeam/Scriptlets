@@ -81,6 +81,10 @@ describe('validators', () => {
             '||example.org^$xmlhttprequest,redirect-rule=nooptext:100',
             // with negative priority
             '||example.org^$xmlhttprequest,redirect=nooptext:-1',
+            // resources added in scriptlets 3.0.0, accepted since agtree 5.0.1,
+            // including the `.js` alias of an AdGuard name
+            '||example.org^$redirect=optimizely',
+            '||example.org^$redirect=adobe-target.js',
         ];
         test.each(validRules)('%s', (rule: string) => {
             expect(isValidAdgRedirectRule(rule)).toBeTruthy();
@@ -112,6 +116,12 @@ describe('validators', () => {
             'nooptext:100',
             // with negative priority
             'nooptext:-1',
+            // resources added in scriptlets 3.0.0
+            'optimizely',
+            'wurfl',
+            'chartbeat',
+            // the `.js` alias of an AdGuard name
+            'wurfl.js',
         ];
         test.each(validRedirectNames)('%s', (name: string) => {
             expect(isRedirectResourceCompatibleWithAdg(name)).toBeTruthy();
