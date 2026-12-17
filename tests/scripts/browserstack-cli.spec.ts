@@ -12,6 +12,8 @@ import {
 
 import { BROWSERSTACK_TARGETS, SMOKE_TEST_FILE, SMOKE_WATCHDOG_MINUTES } from '../../tools/browserstack/config';
 import type * as ResourcesModule from '../../tools/browserstack/resources';
+import { getInitialFullTimeouts } from '../../tools/browserstack/results';
+import type * as ResultsModule from '../../tools/browserstack/results';
 import type * as RunnerModule from '../../tools/browserstack/runner';
 import type { DriverFactory, TargetReport } from '../../tools/browserstack/types';
 import { server, start } from '../server';
@@ -50,6 +52,14 @@ vi.mock('../../tools/browserstack/runner', async (importOriginal) => {
     return {
         ...actual,
         runTargets: vi.fn(),
+    };
+});
+
+vi.mock('../../tools/browserstack/results', async (importOriginal) => {
+    const actual = await importOriginal<typeof ResultsModule>();
+    return {
+        ...actual,
+        getInitialFullTimeouts: vi.fn(actual.getInitialFullTimeouts),
     };
 });
 
@@ -297,10 +307,30 @@ describe('BrowserStack smoke CLI', () => {
         expect(parsed.pageCount).toBe(3);
         expect(parsed.concurrency).toBe(3);
         expect(parsed.targets).toHaveLength(BROWSERSTACK_TARGETS.length);
-        expect(parsed['watchdog-minutes']).toBeGreaterThanOrEqual(1);
-        expect(parsed['watchdog-minutes']).toBeLessThanOrEqual(330);
-        expect(parsed['job-timeout-minutes']).toBe(parsed['watchdog-minutes'] + 30);
-        expect(parsed['job-timeout-minutes']).toBeLessThanOrEqual(360);
+        expect(parsed['watchdog-minutes']).toBe(180);
+        expect(parsed['job-timeout-minutes']).toBe(210);
+    });
+
+    it('saves the base smoke report before full timeout calculation', async () => {
+        vi.spyOn(console, 'log').mockImplementation(() => undefined);
+        vi.mocked(getInitialFullTimeouts).mockImplementationOnce(() => {
+            throw new Error('full timeout calculation failed');
+        });
+        const outputDir = makeTempDir();
+
+        await expect(executeRun({
+            mode: 'smoke',
+            concurrency: 3,
+            outputDir,
+        })).rejects.toThrow(/full timeout calculation failed/);
+
+        const reportPath = path.join(outputDir, 'browserstack-smoke.json');
+        expect(fs.existsSync(reportPath)).toBe(true);
+        const parsed = JSON.parse(fs.readFileSync(reportPath, 'utf8'));
+        expect(parsed.targets).toHaveLength(BROWSERSTACK_TARGETS.length);
+        expect(parsed.targets.every((target: TargetReport) => target.status === 'passed')).toBe(true);
+        expect(parsed).not.toHaveProperty('watchdog-minutes');
+        expect(parsed).not.toHaveProperty('job-timeout-minutes');
     });
 
     it('prints a result for every completed target before failing the run', async () => {
@@ -339,6 +369,8 @@ describe('BrowserStack smoke CLI', () => {
         const parsed = JSON.parse(fs.readFileSync(reportPath, 'utf8'));
         expect(parsed.targets).toHaveLength(BROWSERSTACK_TARGETS.length);
         expect(parsed.targets[parsed.targets.length - 1].status).toBe('failed');
+        expect(parsed).not.toHaveProperty('watchdog-minutes');
+        expect(parsed).not.toHaveProperty('job-timeout-minutes');
 
         const logText = log.mock.calls.flat().join('\n');
         BROWSERSTACK_TARGETS.forEach((target) => {

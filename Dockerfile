@@ -212,13 +212,17 @@ RUN --mount=type=cache,target=/pnpm-store,id=scriptlets-pnpm-puppeteer \
 # ============================================================================
 FROM browserstack-base AS browserstack-smoke
 
+ARG BROWSERSTACK_TARGET=""
+
 RUN --mount=type=secret,id=BROWSERSTACK_USER \
     --mount=type=secret,id=BROWSERSTACK_KEY \
     --mount=type=cache,target=/pnpm-store,id=scriptlets-pnpm-puppeteer \
     mkdir -p /out && \
+    TARGET_ARG="" && \
+    if [ -n "$BROWSERSTACK_TARGET" ]; then TARGET_ARG="--target=$BROWSERSTACK_TARGET"; fi && \
     BROWSERSTACK_USER="$(cat /run/secrets/BROWSERSTACK_USER)" \
     BROWSERSTACK_KEY="$(cat /run/secrets/BROWSERSTACK_KEY)" \
-    pnpm exec tsx tools/browserstack/index.ts --smoke --output-dir /out
+    pnpm exec tsx tools/browserstack/index.ts --smoke $TARGET_ARG --output-dir /out
 
 FROM scratch AS browserstack-smoke-output
 COPY --from=browserstack-smoke /out/ /

@@ -74,8 +74,11 @@ export const MAX_ATTEMPTS = 3;
 export const PAGE_TIMEOUT_MS = 120000;
 export const TUNNEL_STOP_TIMEOUT_MS = 10000;
 export const SMOKE_WATCHDOG_MINUTES = 30;
-export const MAX_WATCHDOG_MINUTES = 330;
+export const SMOKE_JOB_TIMEOUT_MINUTES = 60;
+export const INITIAL_FULL_WATCHDOG_MINUTES = 180;
 export const JOB_SETUP_MINUTES = 30;
+export const MAX_WATCHDOG_MINUTES = 330;
+export const MAX_JOB_TIMEOUT_MINUTES = 360;
 export const SMOKE_TEST_FILE = 'helpers-noop.html';
 
 /**

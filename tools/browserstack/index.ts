@@ -26,6 +26,7 @@ import {
     assertRunPassed,
     formatRunReport,
     formatTargetReport,
+    getInitialFullTimeouts,
     redactSecrets,
     writeRunReport,
 } from './results';
@@ -204,6 +205,10 @@ export const executeRun = async (options: RunOptions): Promise<RunReport | null>
         console.log(formatRunReport(report, credentials));
         await writeRunReport(report, options.outputDir, credentials);
         assertRunPassed(report);
+        if (report.mode === 'smoke') {
+            const timeouts = getInitialFullTimeouts();
+            await writeRunReport(report, options.outputDir, credentials, timeouts);
+        }
     } catch (caught) {
         runError = caught;
     }

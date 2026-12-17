@@ -8,6 +8,12 @@ on:
     branches:
       - master
   workflow_dispatch:
+    inputs:
+      target:
+        description: Run BrowserStack smoke for one target id only
+        required: false
+        default: ''
+        type: string
 
 # Concurrency is PER-REF so that different PRs' CI runs never cancel each
 # other. `cancel-in-progress: true` ensures only the latest push to a given
@@ -96,6 +102,20 @@ jobs:
         uses: >-
           AdGuardSoftwareLimited/ext-shared-actions/.github/actions/set-dev-version@master
 
+      - name: Query BrowserStack plan and Opera availability
+        if: ${{ steps.credentials.outputs.available == 'true' }}
+        env:
+          BROWSERSTACK_USER: ${{ secrets.BROWSERSTACK_USER }}
+          BROWSERSTACK_PASSWORD: ${{ secrets.BROWSERSTACK_PASSWORD }}
+        run: |
+          set -euo pipefail
+          curl -fsS --user "$BROWSERSTACK_USER:$BROWSERSTACK_PASSWORD" https://api.browserstack.com/automate/browsers.json -o /tmp/bs-browsers.json
+          curl -fsS --user "$BROWSERSTACK_USER:$BROWSERSTACK_PASSWORD" https://api.browserstack.com/automate/plan.json -o /tmp/bs-plan.json
+          echo "BrowserStack Opera targets:"
+          jq -c '[.[] | select((.browser // "") | ascii_downcase == "opera") | {browser, browser_version, os, os_version}] | sort_by(.browser_version, .os_version)' /tmp/bs-browsers.json
+          echo "BrowserStack plan:"
+          jq -c '{keys: keys, automate_plan: .automate_plan, parallel_sessions_max_allowed: .parallel_sessions_max_allowed, parallel_sessions_running: .parallel_sessions_running, queued_sessions_max_allowed: .queued_sessions_max_allowed}' /tmp/bs-plan.json
+
       - name: Skip BrowserStack tests
         if: ${{ steps.credentials.outputs.available != 'true' }}
         run: echo "::warning::BrowserStack tests skipped — BROWSERSTACK_USER or BROWSERSTACK_PASSWORD is not configured"
@@ -105,11 +125,13 @@ jobs:
         env:
           BROWSERSTACK_USER: ${{ secrets.BROWSERSTACK_USER }}
           BROWSERSTACK_KEY: ${{ secrets.BROWSERSTACK_PASSWORD }}
+          BROWSERSTACK_TARGET: ${{ inputs.target }}
         run: >-
           DOCKER_BUILDKIT=1 docker build --progress plain
           --target browserstack-smoke-output
           --output ./artifacts/browserstack-smoke
           --no-cache-filter browserstack-smoke
+          --build-arg BROWSERSTACK_TARGET="$BROWSERSTACK_TARGET"
           --secret id=BROWSERSTACK_USER,env=BROWSERSTACK_USER
           --secret id=BROWSERSTACK_KEY,env=BROWSERSTACK_KEY
           .

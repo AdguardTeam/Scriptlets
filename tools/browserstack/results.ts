@@ -2,7 +2,12 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import kleur from 'kleur';
 
-import { JOB_SETUP_MINUTES, MAX_WATCHDOG_MINUTES } from './config';
+import {
+    INITIAL_FULL_WATCHDOG_MINUTES,
+    JOB_SETUP_MINUTES,
+    MAX_JOB_TIMEOUT_MINUTES,
+    MAX_WATCHDOG_MINUTES,
+} from './config';
 import {
     type BrowserStackCredentials,
     type PageResult,
@@ -162,9 +167,59 @@ export const aggregatePageResult = (
 };
 
 /**
- * Calculates the full-run watchdog and job timeout from the smoke measurement.
+ * Full-run watchdog and job timeout values in minutes.
+ */
+export interface FullTimeouts {
+    watchdogMinutes: number;
+    jobTimeoutMinutes: number;
+}
+
+/**
+ * Checks that the full-run timeouts fit the allowed job limits.
  *
- * @param smokeDurationMs Measured smoke wall time in milliseconds.
+ * @param watchdogMinutes Full-run watchdog timeout in minutes.
+ * @param jobTimeoutMinutes Full-run job timeout in minutes.
+ * @throws When either value exceeds the allowed maximum.
+ */
+const assertTimeoutsWithinLimits = (
+    watchdogMinutes: number,
+    jobTimeoutMinutes: number,
+): void => {
+    if (watchdogMinutes > MAX_WATCHDOG_MINUTES) {
+        throw new Error(
+            `Calculated full-run watchdog ${watchdogMinutes} minutes exceeds the `
+            + `${MAX_WATCHDOG_MINUTES}-minute limit`,
+        );
+    }
+    if (jobTimeoutMinutes > MAX_JOB_TIMEOUT_MINUTES) {
+        throw new Error(
+            `Calculated full-run job timeout ${jobTimeoutMinutes} minutes exceeds the `
+            + `${MAX_JOB_TIMEOUT_MINUTES}-minute limit`,
+        );
+    }
+};
+
+/**
+ * Returns the initial full-run timeouts used before the first green full run.
+ *
+ * @returns Watchdog and job timeout in minutes.
+ * @throws When the configured values exceed the allowed maximums.
+ */
+export const getInitialFullTimeouts = (): FullTimeouts => {
+    const watchdogMinutes = INITIAL_FULL_WATCHDOG_MINUTES;
+    const jobTimeoutMinutes = watchdogMinutes + JOB_SETUP_MINUTES;
+    assertTimeoutsWithinLimits(watchdogMinutes, jobTimeoutMinutes);
+    return {
+        watchdogMinutes,
+        jobTimeoutMinutes,
+    };
+};
+
+/**
+ * Calculates the calibrated full-run watchdog and job timeout from a measured
+ * run duration. Used after the first green full run to apply the 1.5 factor.
+ *
+ * @param smokeDurationMs Measured run wall time in milliseconds.
  * @param pageCount Number of HTML test pages in tests/dist.
  * @returns Watchdog and job timeout in minutes.
  * @throws When inputs are invalid or the estimate exceeds the job limit.
@@ -184,6 +239,7 @@ export const calculateFullTimeouts = (
     }
     const smokeWallMinutes = smokeDurationMs / 60000;
     const watchdogMinutes = Math.ceil(smokeWallMinutes * pageCount * 1.5);
+    const jobTimeoutMinutes = watchdogMinutes + JOB_SETUP_MINUTES;
     if (watchdogMinutes > MAX_WATCHDOG_MINUTES) {
         throw new Error(
             `Calculated full-run watchdog ${watchdogMinutes} minutes exceeds the `
@@ -191,9 +247,10 @@ export const calculateFullTimeouts = (
             + `${pageCount} pages)`,
         );
     }
+    assertTimeoutsWithinLimits(watchdogMinutes, jobTimeoutMinutes);
     return {
         watchdogMinutes,
-        jobTimeoutMinutes: watchdogMinutes + JOB_SETUP_MINUTES,
+        jobTimeoutMinutes,
     };
 };
 
@@ -311,27 +368,26 @@ const sanitizeValue = (
 };
 
 /**
- * Writes the sanitized JSON run report. Smoke reports also contain the
- * calculated full-run watchdog and job timeout in minutes.
+ * Writes the sanitized JSON run report. Optional full-run timeout values are
+ * added only when explicitly provided, so the base report is always written
+ * before timeout calculation or validation runs.
  *
  * @param report Run report.
  * @param outputDir Output directory.
  * @param credentials BrowserStack credentials to redact.
+ * @param timeouts Optional full-run watchdog and job timeout values.
  * @returns Promise resolved after writing the report file.
  */
 export const writeRunReport = async (
     report: RunReport,
     outputDir: string,
     credentials: BrowserStackCredentials,
+    timeouts?: FullTimeouts,
 ): Promise<void> => {
     const reportObject = sanitizeValue(report, credentials) as Record<string, unknown>;
-    if (report.mode === 'smoke') {
-        const {
-            watchdogMinutes,
-            jobTimeoutMinutes,
-        } = calculateFullTimeouts(report.durationMs, report.pageCount);
-        reportObject['watchdog-minutes'] = watchdogMinutes;
-        reportObject['job-timeout-minutes'] = jobTimeoutMinutes;
+    if (timeouts) {
+        reportObject['watchdog-minutes'] = timeouts.watchdogMinutes;
+        reportObject['job-timeout-minutes'] = timeouts.jobTimeoutMinutes;
     }
     await mkdir(outputDir, { recursive: true });
     const reportPath = path.join(outputDir, `browserstack-${report.mode}.json`);

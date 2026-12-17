@@ -30,6 +30,7 @@ import {
     assertRunPassed,
     formatRunReport,
     formatTargetReport,
+    getInitialFullTimeouts,
     writeRunReport,
 } from '../../tools/browserstack/results';
 import { runTarget, runTargets } from '../../tools/browserstack/runner';
@@ -502,8 +503,18 @@ describe('BrowserStack resources', () => {
         expect(raw).not.toContain(credentials.key);
         const parsed = JSON.parse(raw);
         expect(parsed.mode).toBe('smoke');
-        expect(parsed['watchdog-minutes']).toBe(15);
-        expect(parsed['job-timeout-minutes']).toBe(45);
+        expect(parsed).not.toHaveProperty('watchdog-minutes');
+        expect(parsed).not.toHaveProperty('job-timeout-minutes');
         expect(() => assertRunPassed(runReport)).toThrow(/BrowserStack run failed/);
+
+        const timeouts = getInitialFullTimeouts();
+        expect(timeouts).toEqual({
+            watchdogMinutes: 180,
+            jobTimeoutMinutes: 210,
+        });
+        await writeRunReport(runReport, outputDir, credentials, timeouts);
+        const withTimeouts = JSON.parse(fs.readFileSync(reportPath, 'utf8'));
+        expect(withTimeouts['watchdog-minutes']).toBe(180);
+        expect(withTimeouts['job-timeout-minutes']).toBe(210);
     });
 });
