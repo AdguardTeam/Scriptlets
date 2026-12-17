@@ -7,6 +7,6 @@
         "node-qunit-puppeteer": "2.2.1",
         "puppeteer": "24.35.0",
         "qunit": "2.24.1",
-        "sinon": "19.0.5"
+        "sinon": "15.2.0"
     }
 }
