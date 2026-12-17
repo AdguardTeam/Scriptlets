@@ -73,7 +73,8 @@ scriptlets/
 ├── vitest.config.ts          # Vitest configuration
 ├── DEPLOYMENT.md             # Release and npm publish runbook
 ├── DEVELOPMENT.md            # Development guide
-└── package.json              # Package manifest and scripts
+├── package.json              # Package manifest and scripts
+└── pnpm-workspace.yaml       # pnpm workspace settings, overrides, and build allowlist
 ```
 
 ## Build and test commands

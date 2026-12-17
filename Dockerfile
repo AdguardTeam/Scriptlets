@@ -3,7 +3,7 @@
 # pnpm-workspace.yaml / tests/package.json change
 # Each stage can be built independently via --target
 
-FROM adguard/node-ssh:22.23--0 AS base
+FROM adguard/node-ssh:22.23--1 AS base
 SHELL ["/bin/bash", "-lc"]
 
 WORKDIR /scriptlets
@@ -25,7 +25,7 @@ RUN pnpm config set store-dir /pnpm-store
 # Stage: base-puppeteer
 # Heavy base with bundled Chromium — used only for QUnit tests
 # ============================================================================
-FROM adguard/puppeteer-runner:22.23.5--24.35.0--0 AS base-puppeteer
+FROM adguard/puppeteer-runner:22.23.5--24.35.0--1 AS base-puppeteer
 SHELL ["/bin/bash", "-lc"]
 
 WORKDIR /scriptlets
