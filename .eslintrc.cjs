@@ -163,5 +163,13 @@ module.exports = {
                 'import/no-relative-packages': 0,
             },
         },
+        // tools/browserstack imports tests/server and test utilities across
+        // the tests workspace package boundary.
+        {
+            files: ['tools/browserstack/**/*.ts'],
+            rules: {
+                'import/no-relative-packages': 0,
+            },
+        },
     ],
 };

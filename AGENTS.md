@@ -62,6 +62,8 @@ scriptlets/
 │   ├── scripts/              # Vitest tests for workflow helper scripts in scripts/
 │   ├── smoke/                # Smoke tests for ESM exports
 │   └── vitest-helpers.ts     # Vitest-only test utilities (e.g. jsdom workarounds)
+├── tools/
+│   └── browserstack/         # BrowserStack Selenium runner, config and reports
 ├── types/                    # Ambient type declarations
 ├── wiki/                     # Auto-generated documentation (scriptlet/redirect docs, compatibility table)
 ├── .dockerignore             # Docker build context exclusions
@@ -92,6 +94,11 @@ scriptlets/
   (CI split-stage equivalent of `test:qunit --build`; paired with `test:qunit:run`)
 - `pnpm test:qunit:run` — run the QUnit tests without rebuilding (CI
   split-stage; expects `test:qunit:build` to have run first)
+- `pnpm browserstack:smoke` — build QUnit bundles and run the BrowserStack
+  smoke check (`helpers-noop.html`) against the browser matrix; locally it
+  requires `BROWSERSTACK_USER` and `BROWSERSTACK_KEY` in the environment or
+  `.env`, while in CI (`GITHUB_ACTIONS=true`) missing secrets skip the run
+  with a warning
 - `pnpm tgz` — pack `@adguard/scriptlets` into `scriptlets.tgz` (requires a
   version; CI stamps it via `set-dev-version`, local builds must stamp first)
 - `pnpm lint` — run all linters

@@ -7,7 +7,7 @@
         "skipLibCheck": true,
         "noEmit": true,
         "strict": true,
-        "lib": ["DOM"],
+        "lib": ["DOM", "ES2021"],
         "esModuleInterop": true,
         "resolveJsonModule": true,
         "paths": {
