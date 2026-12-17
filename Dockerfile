@@ -188,6 +188,42 @@ FROM scratch AS test-vitest-output
 COPY --from=test-vitest /out/ /
 
 # ============================================================================
+# Stage: browserstack-base
+# Prepares the minimal BrowserStack smoke runner without a local Chromium.
+# ============================================================================
+FROM test-vitest AS browserstack-base
+
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends procps && \
+    rm -rf /var/lib/apt/lists/*
+
+RUN --mount=type=cache,target=/pnpm-store,id=scriptlets-pnpm-puppeteer \
+    PUPPETEER_SKIP_CHROMIUM_DOWNLOAD=true \
+    pnpm install \
+        --frozen-lockfile \
+        --prefer-offline
+
+RUN --mount=type=cache,target=/pnpm-store,id=scriptlets-pnpm-puppeteer \
+    pnpm test:qunit:build
+
+# ============================================================================
+# Stage: browserstack-smoke
+# Runs the BrowserStack smoke check against the browser matrix.
+# ============================================================================
+FROM browserstack-base AS browserstack-smoke
+
+RUN --mount=type=secret,id=BROWSERSTACK_USER \
+    --mount=type=secret,id=BROWSERSTACK_KEY \
+    --mount=type=cache,target=/pnpm-store,id=scriptlets-pnpm-puppeteer \
+    mkdir -p /out && \
+    BROWSERSTACK_USER="$(cat /run/secrets/BROWSERSTACK_USER)" \
+    BROWSERSTACK_KEY="$(cat /run/secrets/BROWSERSTACK_KEY)" \
+    pnpm exec tsx tools/browserstack/index.ts --smoke --output-dir /out
+
+FROM scratch AS browserstack-smoke-output
+COPY --from=browserstack-smoke /out/ /
+
+# ============================================================================
 # Stage: test-smoke
 # Runs smoke tests against the pre-built tarball from the build stage, avoiding
 # a redundant `pnpm build` inside test.sh.
