@@ -182,7 +182,7 @@ describe('BrowserStack runner', () => {
         );
         const completeWindow = {
             QUnit: {},
-            Sinon: {},
+            sinon: {},
             JsReporters: {},
             jsReporter: { testsFinished: true },
         };
@@ -191,7 +191,7 @@ describe('BrowserStack runner', () => {
             ...completeWindow,
             jsReporter: { testsFinished: false },
         })).toBe(false);
-        ['QUnit', 'Sinon', 'JsReporters', 'jsReporter'].forEach((key) => {
+        ['QUnit', 'sinon', 'JsReporters', 'jsReporter'].forEach((key) => {
             const window = { ...completeWindow } as Record<string, unknown>;
             delete window[key];
             expect(evaluateReadiness(window)).toBe(false);

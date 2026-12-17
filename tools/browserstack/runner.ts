@@ -24,7 +24,7 @@ import {
 export const PAGE_READINESS_SCRIPT = [
     'return Boolean(',
     '    window.QUnit',
-    '    && window.Sinon',
+    '    && window.sinon',
     '    && window.JsReporters',
     '    && window.jsReporter',
     '    && window.jsReporter.testsFinished',
