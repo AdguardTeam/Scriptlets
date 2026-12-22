@@ -24,6 +24,7 @@ AdGuard's Scriptlets and Redirect resources library which provides extended capa
 - [Development](#development)
     - [How to build](#how-to-build)
     - [How to test](#how-to-test)
+    - [BrowserStack tests](#browserstack-tests)
     - [How to link packages](#how-to-link-packages)
     - [How to update wiki](#how-to-update-wiki)
 - [Usage](#usage)
@@ -297,6 +298,14 @@ pnpm test
 
 Tests run by Vitest should be named `.spec.js` or `.spec.ts`, so they will be not included in the QUnit tests,
 which are named `.test.js`.
+
+#### BrowserStack tests
+
+The library can also be tested in BrowserStack with `pnpm browserstack:smoke`
+and `pnpm browserstack`. These commands require `BROWSERSTACK_USER` and
+`BROWSERSTACK_KEY` in the environment or in a `.env` file. See
+[DEVELOPMENT.md](./DEVELOPMENT.md#6-browserstack-tests) for details about the
+browser matrix, concurrency limit, and CI runs.
 
 #### Debugging
 

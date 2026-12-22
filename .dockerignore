@@ -14,11 +14,15 @@ tests/dist/
 *.tgz
 output.md
 local.log
+artifacts/
 tsconfig.tsbuildinfo
 .pnpm-store/
-# Not needed inside CI/build containers
+# Not needed inside CI/build containers; keep ci.yml for the CI config test.
 .git/
-.github/
+.github/*
+!.github/workflows/
+.github/workflows/*
+!.github/workflows/ci.yml
 .idea/
 .vscode/
 # Never bake local secrets / registry auth into image layers

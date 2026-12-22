@@ -9,6 +9,7 @@ tmp/
 output.md
 tests/dist/
 local.log
+artifacts/
 
 # linters cache
 .eslintcache

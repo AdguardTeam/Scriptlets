@@ -54,8 +54,8 @@ COPY tests/package.json ./tests/
 
 # QUnit/Puppeteer runtime deps live in the tests workspace package and are
 # not needed by the lint/vitest/smoke/build/wiki stages, so install only the
-# root package. No PUPPETEER_SKIP_CHROMIUM_DOWNLOAD is needed anymore —
-# puppeteer is not installed in this stage at all.
+# root package. No PUPPETEER_SKIP_DOWNLOAD is needed anymore — puppeteer is
+# not installed in this stage at all.
 RUN --mount=type=cache,target=/pnpm-store,id=scriptlets-pnpm \
     pnpm install \
         --frozen-lockfile \
@@ -74,6 +74,25 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY tests/package.json ./tests/
 
 RUN --mount=type=cache,target=/pnpm-store,id=scriptlets-pnpm-puppeteer \
+    pnpm install \
+        --frozen-lockfile \
+        --prefer-offline
+
+# ============================================================================
+# Stage: deps-browserstack
+# Full workspace dependencies for BrowserStack builds on the base image.
+# Copies only the workspace manifests so source changes reuse the install
+# layer, as the deps and deps-puppeteer stages do.
+# ============================================================================
+FROM base AS deps-browserstack
+
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY tests/package.json ./tests/
+
+# Puppeteer 24 reads PUPPETEER_SKIP_DOWNLOAD (the legacy
+# PUPPETEER_SKIP_CHROMIUM_DOWNLOAD is ignored), so Chrome is not downloaded.
+RUN --mount=type=cache,target=/pnpm-store,id=scriptlets-pnpm-puppeteer \
+    PUPPETEER_SKIP_DOWNLOAD=true \
     pnpm install \
         --frozen-lockfile \
         --prefer-offline
@@ -188,6 +207,76 @@ FROM scratch AS test-vitest-output
 COPY --from=test-vitest /out/ /
 
 # ============================================================================
+# Stage: browserstack-base
+# Prepares the minimal BrowserStack smoke runner without a local Chromium.
+# Starts from `deps-browserstack` (not `test-vitest`) so Vitest does not run,
+# no `/out/vitest.txt` is inherited, and source changes reuse the
+# full-workspace install layer. `pnpm test:qunit:build` needs the tests
+# workspace assets, so the deps stage installs the full workspace with
+# Chromium download skipped.
+# ============================================================================
+FROM deps-browserstack AS browserstack-base
+
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends procps && \
+    rm -rf /var/lib/apt/lists/*
+
+COPY . /scriptlets
+
+RUN --mount=type=cache,target=/pnpm-store,id=scriptlets-pnpm-puppeteer \
+    pnpm test:qunit:build
+
+# ============================================================================
+# Stage: browserstack-smoke
+# Runs the BrowserStack smoke check against the browser matrix.
+# `--allow-failures` keeps RUN successful after writing a failed report so the
+# scratch stage exports it; the workflow verifies the JSON and fails the job.
+# ============================================================================
+FROM browserstack-base AS browserstack-smoke
+
+RUN --mount=type=secret,id=BROWSERSTACK_USER \
+    --mount=type=secret,id=BROWSERSTACK_KEY \
+    --mount=type=cache,target=/pnpm-store,id=scriptlets-pnpm-puppeteer \
+    mkdir -p /out && \
+    BROWSERSTACK_USER="$(cat /run/secrets/BROWSERSTACK_USER)" \
+    BROWSERSTACK_KEY="$(cat /run/secrets/BROWSERSTACK_KEY)" \
+    pnpm exec tsx tools/browserstack/index.ts \
+        --smoke \
+        --allow-failures \
+        --concurrency 1 \
+        --output-dir /out
+
+FROM scratch AS browserstack-smoke-output
+COPY --from=browserstack-smoke /out/ /
+
+# ============================================================================
+# Stage: browserstack
+# Runs the full BrowserStack page set (manual diagnostics until nightly full
+# is enabled). `--allow-failures` lets the scratch stage export the failed
+# report; the workflow verifies the JSON and fails the job.
+# ============================================================================
+FROM browserstack-base AS browserstack
+
+ARG BROWSERSTACK_WATCHDOG_MINUTES
+
+RUN --mount=type=secret,id=BROWSERSTACK_USER \
+    --mount=type=secret,id=BROWSERSTACK_KEY \
+    --mount=type=cache,target=/pnpm-store,id=scriptlets-pnpm-puppeteer \
+    test -n "$BROWSERSTACK_WATCHDOG_MINUTES" && \
+    mkdir -p /out && \
+    BROWSERSTACK_USER="$(cat /run/secrets/BROWSERSTACK_USER)" \
+    BROWSERSTACK_KEY="$(cat /run/secrets/BROWSERSTACK_KEY)" \
+    pnpm exec tsx tools/browserstack/index.ts \
+        --full-only \
+        --allow-failures \
+        --concurrency 1 \
+        --watchdog-minutes "$BROWSERSTACK_WATCHDOG_MINUTES" \
+        --output-dir /out
+
+FROM scratch AS browserstack-output
+COPY --from=browserstack /out/ /
+
+# ============================================================================
 # Stage: test-smoke
 # Runs smoke tests against the pre-built tarball from the build stage, avoiding
 # a redundant `pnpm build` inside test.sh.
@@ -196,16 +285,12 @@ FROM source AS test-smoke
 
 COPY --from=build /out/scriptlets.tgz /tmp/scriptlets.tgz
 
-# Smoke tests run in Node (jsdom-level); Chromium is never launched. Setting
-# PUPPETEER_SKIP_CHROMIUM_DOWNLOAD here as well guarantees no Chrome install
-# is triggered while the smoke suite runs `pnpm install` in the packed-package
-# sandbox — saving RAM and time on the shared builder.
+# Smoke tests run in Node (jsdom-level); Chromium is never launched.
 # SMOKE_TGZ_PATH tells test.sh to use the pre-built tarball instead of
-# stamping + building + packing locally.
+# stamping + building + packing locally, so no dependency install runs here.
 RUN --mount=type=cache,target=/pnpm-store,id=scriptlets-pnpm \
     mkdir -p /out && \
     touch /out/smoke.txt && \
-    PUPPETEER_SKIP_CHROMIUM_DOWNLOAD=true \
     SMOKE_TGZ_PATH=/tmp/scriptlets.tgz pnpm test:smoke
 
 FROM scratch AS test-smoke-output

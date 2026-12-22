@@ -77,6 +77,12 @@ pnpm test:qunit scriptlets --name <scriptlet-name>
 
 # Only rebuild a single scriptlet test, e.g. while it is open with --gui
 pnpm test:qunit scriptlets --name <scriptlet-name> --build
+
+# BrowserStack smoke (8 targets), requires BROWSERSTACK_USER and BROWSERSTACK_KEY
+pnpm browserstack:smoke
+
+# BrowserStack smoke, then full run after smoke passes
+pnpm browserstack
 ```
 
 ### 5. Run Linters
@@ -90,6 +96,32 @@ pnpm lint:code   # ESLint
 pnpm lint:types  # TypeScript type checking
 pnpm lint:md     # markdownlint
 ```
+
+### 6. BrowserStack tests
+
+BrowserStack runs require `BROWSERSTACK_USER` and `BROWSERSTACK_KEY` in the
+environment or in a local `.env` file. Locally, missing credentials fail before
+test files or connections are touched. In CI (`GITHUB_ACTIONS=true`) missing
+secrets skip the run with a warning.
+
+- `pnpm browserstack:smoke` builds the QUnit bundles and runs the
+  `helpers-noop.html` smoke check against the eight-target matrix.
+- `pnpm browserstack` builds the QUnit bundles, runs smoke, and starts the
+  full run only after smoke passes.
+- The supported target matrix is:
+    - `chrome-latest`: Chrome latest on Windows 11
+    - `firefox-latest`: Firefox latest on Windows 11
+    - `edge-latest`: Edge latest on Windows 11
+    - `safari-latest`: Safari latest on OS X Sequoia
+    - `chrome-55`: Chrome 55 on Windows 10
+    - `firefox-52`: Firefox 52 on Windows 10
+    - `edge-80`: Edge 80 on Windows 10
+    - `safari-13`: Safari 13 on OS X Catalina
+- The current BrowserStack plan allows one parallel session, so the runner
+  uses concurrency 1. Use `--target <id>` and `--output-dir <dir>` with any
+  mode, or `--full-only --watchdog-minutes <minutes>` to run only the full page
+  set. In CI, smoke runs nightly and manually, while full runs only on manual
+  `workflow_dispatch` with `run_full: true`.
 
 ## Available Commands
 
@@ -106,10 +138,12 @@ pnpm lint:md     # markdownlint
 | `pnpm test:qunit scriptlets --name <name> --build` | Only rebuild a single scriptlet test, without running it                 |
 | `pnpm test:qunit:build`                            | Build QUnit test bundles (CI split-stage)                                |
 | `pnpm test:qunit:run`                              | Run QUnit tests without rebuilding (CI split-stage)                      |
+| `pnpm browserstack:smoke`                          | Build QUnit bundles and run BrowserStack smoke (8 targets)               |
+| `pnpm browserstack`                                | Build bundles, run BrowserStack smoke, then full after smoke passes      |
 | `pnpm tgz`                                         | Pack `scriptlets.tgz` (needs a version)                                  |
 | `pnpm lint`                                        | Run all linters                                                          |
 | `pnpm lint:code`                                   | Run ESLint                                                               |
-| `pnpm lint:types`                                  | Run TypeScript type checking (`tsc --noEmit`)                            |
+| `pnpm lint:types`                                  | Run TypeScript type checking (`tsc --noEmit` and Node config)            |
 | `pnpm lint:md`                                     | Run markdownlint                                                         |
 | `pnpm wiki`                                        | Regenerate the whole wiki (compatibility table, then docs)               |
 | `pnpm wiki:build-table`                            | Regenerate compatibility table                                           |

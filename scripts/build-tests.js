@@ -77,6 +77,8 @@ const getTestConfig = (fileName, subDir) => {
                         // qunit, sinon, and js-reporters are devDependencies of
                         // the tests workspace package, so pnpm installs them
                         // into tests/node_modules (no root-level hoisting).
+                        // Sinon is pinned to 15.2.0: Sinon 19 contains optional
+                        // chaining, which old BrowserStack targets cannot parse.
                         'tests/node_modules/qunit/qunit/qunit.js',
                         'tests/node_modules/sinon/pkg/sinon.js',
                         'tests/node_modules/js-reporters/dist/js-reporters.js',

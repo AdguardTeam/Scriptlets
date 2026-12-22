@@ -19,6 +19,8 @@
     "exclude": [
         "node_modules",
         "dist",
-        "tests/smoke"
+        "tests/smoke",
+        "tools",
+        "tests/**/*.spec.ts"
     ]
 }

@@ -28,7 +28,8 @@ AdGuard/uBO/ABP syntaxes, and compatibility metadata.
 - **Primary dependencies**: `@adguard/agtree` (rule parsing), `js-yaml`
   (redirect manifests)
 - **Storage**: None
-- **Testing**: QUnit (browser-level via Puppeteer) and Vitest (jsdom)
+- **Testing**: QUnit (browser-level via Puppeteer), Vitest (jsdom), and
+  BrowserStack Selenium smoke/full runner
 - **Target platform**: Browser extension and Corelibs
 - **Project type**: single
 - **Performance goals**: N/A
@@ -60,9 +61,12 @@ scriptlets/
 │   ├── helpers/              # QUnit and Vitest tests for helper utilities
 │   ├── redirects/            # QUnit tests for redirect resources
 │   ├── scriptlets/           # QUnit and Vitest tests for scriptlets
-│   ├── scripts/              # Vitest tests for workflow helper scripts in scripts/
+│   ├── scripts/              # Vitest tests for scripts/, tools/browserstack/,
+│   │                         # and CI workflow/Dockerfile infrastructure checks
 │   ├── smoke/                # Smoke tests for ESM exports
 │   └── vitest-helpers.ts     # Vitest-only test utilities (e.g. jsdom workarounds)
+├── tools/
+│   └── browserstack/         # BrowserStack Selenium runner, config and reports
 ├── types/                    # Ambient type declarations
 ├── wiki/                     # Auto-generated documentation (scriptlet/redirect docs, compatibility table)
 ├── .dockerignore             # Docker build context exclusions
@@ -70,6 +74,7 @@ scriptlets/
 ├── .markdownlint.json        # Markdownlint configuration
 ├── rollup.config.js          # Rollup bundle configuration
 ├── tsconfig.json             # TypeScript configuration
+├── tsconfig.node.json        # TypeScript configuration for Node tools and specs
 ├── vitest.config.ts          # Vitest configuration
 ├── DEPLOYMENT.md             # Release and npm publish runbook
 ├── DEVELOPMENT.md            # Development guide
@@ -94,11 +99,30 @@ scriptlets/
   (CI split-stage equivalent of `test:qunit --build`; paired with `test:qunit:run`)
 - `pnpm test:qunit:run` — run the QUnit tests without rebuilding (CI
   split-stage; expects `test:qunit:build` to have run first)
+- `pnpm browserstack:smoke` — build QUnit bundles and run the BrowserStack
+  smoke check (`helpers-noop.html`) against the browser matrix; locally it
+  requires `BROWSERSTACK_USER` and `BROWSERSTACK_KEY` in the environment or
+  `.env`, while in CI (`GITHUB_ACTIONS=true`) missing secrets skip the run
+  with a warning. Supports `--target`, `--output-dir`, and `--concurrency`;
+  the current BrowserStack plan allows only 1 parallel session, so the runner
+  uses concurrency 1 and rejects larger values. Session-limit errors are
+  retried with a delay and reported clearly. CI runs smoke nightly on
+  `schedule` and manually on `workflow_dispatch`.
+- `pnpm browserstack` — build QUnit bundles and run smoke, then the full
+  BrowserStack run only after smoke passes. Use `--full-only
+  --watchdog-minutes <number>` to run only the full page set; full-only
+  requires an explicit watchdog between 1 and 330 minutes. Use
+  `--allow-failures` in containers to write the JSON report and exit
+  successfully after failed targets or pages, so CI can upload the report
+  and fail the job from its JSON content. In CI the full job runs only on
+  manual `workflow_dispatch` with `run_full: true`; it is a diagnostics run
+  and stays out of the nightly schedule until the browser matrix is green.
 - `pnpm tgz` — pack `@adguard/scriptlets` into `scriptlets.tgz` (requires a
   version; CI stamps it via `set-dev-version`, local builds must stamp first)
 - `pnpm lint` — run all linters
 - `pnpm lint:code` — run ESLint
-- `pnpm lint:types` — run TypeScript type checking (`tsc --noEmit`)
+- `pnpm lint:types` — run TypeScript type checking (`tsc --noEmit` and
+  `tsc --noEmit -p tsconfig.node.json`)
 - `pnpm lint:md` — run markdownlint
 - `pnpm wiki` — regenerate the whole wiki (compatibility table, then docs)
 - `pnpm wiki:build-table` — regenerate compatibility table
@@ -157,18 +181,24 @@ You MUST follow the following rules for EVERY task that you perform:
   so Docker build steps MUST run strictly one after another
   (`lint` → `vitest` → `qunit` → `smoke-tests` → `build`). Concurrent builds
   can crash the builder (`error reading from server: EOF`) and fail the entire
-  job at once. They are sequential steps within a single `ci` job (not
-  separate jobs with `needs`), so GitHub Actions executes them in order by
-  default. Cross-run serialization is provided by the self-hosted runner
-  (`team-extensions`): if only one runner exists, GitHub assigns jobs one at a
-  time so Docker builds never overlap. The `ci.yml` concurrency group is
-  **per-ref** (`ci-ext-scriptlets-${{ github.head_ref || github.ref }}`) with
-  `cancel-in-progress: true`, which cancels redundant same-ref pushes (only
-  the latest run per ref survives) while allowing different PRs to run
-  independently. The Dockerfile also caps the Node heap
-  (`NODE_OPTIONS=--max-old-space-size=1536`, most of the 1800m buildx memory
-  cap, with headroom for non-heap RSS) and skips the Chromium download in the
-  smoke-test stage to keep per-build memory low.
+  job at once. `ci.yml` defines three jobs:
+    - `ci` runs only on `pull_request` and `push`. Its Docker steps are
+      sequential within that job.
+    - `browserstack-smoke` runs on `schedule` and `workflow_dispatch`, runs
+      the eight-target smoke check, and uploads the smoke report.
+    - `browserstack` has `needs: browserstack-smoke` and runs only on
+      `workflow_dispatch` with `run_full: true`. It runs the manual full
+      diagnostics, so `schedule` runs smoke only.
+    All three jobs use the same job-level concurrency group
+    `ext-scriptlets-buildkit` with `cancel-in-progress: false` and
+    `queue: max`, so CI and BrowserStack builds serialize on the shared
+    BuildKit instance instead of overlapping, and pending runs wait instead of
+    cancelling each other. A manual dispatch runs BrowserStack jobs only and
+    does not run the `ci` job. If only one self-hosted runner exists in
+    `team-extensions`, GitHub also assigns jobs one at a time. The Dockerfile
+    caps the Node heap (`NODE_OPTIONS=--max-old-space-size=1536`, most of the
+    1800m buildx memory cap, with headroom for non-heap RSS) and skips the
+    Chromium download in the smoke-test stage to keep per-build memory low.
 
 - Docker builds MUST NOT pass cache-busting `--build-arg` values (e.g.
   `BUILD_RUN_ID`) whose only effect is to invalidate cached layers.  The
@@ -777,8 +807,11 @@ Project-specific rules:
 - **Vitest tests** (`tests/api/`, `tests/helpers/`, `tests/scriptlets/`,
   `tests/scripts/`, root `*.spec.js`/`*.spec.ts`): test files are named
   `*.spec.js` or `*.spec.ts`. Use these for API-level, converter, validator and
-  helper testing, and for scriptlet behavior which needs no real browser, e.g. by
-  calling the scriptlet function directly. Environment is jsdom.
+  helper testing, for workflow helper scripts, for the BrowserStack runner
+  in `tools/browserstack/`, for CI workflow and Dockerfile infrastructure
+  checks (e.g. `tests/scripts/ci-infrastructure.spec.ts`), and for scriptlet
+  behavior which needs no real browser, e.g. by calling the scriptlet function
+  directly. Environment is jsdom.
 
 - Tests of clicks which a label forwards to its control MUST make the label
   forward them as untrusted, e.g. with `forwardUntrustedLabelClicks()` in
@@ -835,7 +868,16 @@ Project-specific rules:
   `node-qunit-puppeteer`, `puppeteer`); browser-asset copy paths in
   `scripts/build-tests.js` therefore point at `tests/node_modules/…`. CI's
   non-browser Docker stages install only the root package
-  (`pnpm install --filter @adguard/scriptlets`).
+  (`pnpm install --filter @adguard/scriptlets`). The `deps-browserstack` stage
+  is the documented exception: it copies only the workspace manifests and runs
+  a full-workspace `pnpm install` with `PUPPETEER_SKIP_DOWNLOAD=true`, because
+  `pnpm test:qunit:build` needs the `tests/` workspace assets while the
+  BrowserStack runner launches no local Chromium. `browserstack-base` starts
+  from `deps-browserstack`, installs `procps`, copies the source, and builds
+  the QUnit bundles; it does not start from `source` (not `test-vitest`), does
+  not run Vitest and does not inherit `/out/vitest.txt`. `sinon` is pinned to
+  `15.2.0` because Sinon 19 contains optional chaining, which the old
+  BrowserStack targets cannot parse; QUnit is already green with this pin.
 
 - The QUnit test runner (`tests/index.js`) MUST launch Chrome with
   `--disable-dev-shm-usage` and MUST restart the browser periodically

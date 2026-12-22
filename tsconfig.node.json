@@ -1,0 +1,16 @@
+{
+    "extends": "./tsconfig.json",
+    "compilerOptions": {
+        "lib": ["DOM", "ES2021"]
+    },
+    "include": [
+        "tools/**/*.ts",
+        "tests/**/*.spec.ts",
+        "types/**/*.d.ts"
+    ],
+    "exclude": [
+        "node_modules",
+        "dist",
+        "tests/smoke"
+    ]
+}

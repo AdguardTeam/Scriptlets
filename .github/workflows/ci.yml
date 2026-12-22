@@ -1,31 +1,40 @@
 name: CI
 
-description: Lints, tests, and builds on pull requests and pushes to master.
-
 on:
   pull_request:
   push:
     branches:
       - master
+  schedule:
+    - cron: '0 2 * * *'
   workflow_dispatch:
-
-# Concurrency is PER-REF so that different PRs' CI runs never cancel each
-# other. `cancel-in-progress: true` ensures only the latest push to a given
-# ref runs — redundant pushes (e.g. two quick pushes to the same PR) cancel
-# the previous run instead of queuing behind it, saving CI time.
-#
-# Docker-build serialization is handled by the self-hosted runner: if only
-# one runner exists in the "team-extensions" group, GitHub assigns jobs
-# one at a time, so Docker builds never overlap and the shared BuildKit
-# instance is never stressed by concurrent builds.
-concurrency:
-  group: ci-ext-scriptlets-${{ github.head_ref || github.ref }}
-  cancel-in-progress: true
+    inputs:
+      run_full:
+        description: >-
+          Run the full BrowserStack page set after smoke. Manual diagnostics
+          only; nightly runs smoke until the full matrix is green.
+        required: false
+        default: false
+        type: boolean
 
 jobs:
+  # `pull_request` and `push` run only the `ci` job. `schedule` and
+  # `workflow_dispatch` run BrowserStack jobs only. All Docker-building jobs
+  # share one job-level concurrency group with `queue: max` so their builds
+  # never overlap on the shared BuildKit instance and pending runs wait instead
+  # of cancelling each other.
   ci:
     name: all-tests-passed
+    if: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
     runs-on: team-extensions
+    # All Docker-building jobs share the `ext-scriptlets-buildkit` concurrency
+    # group: only one job builds at a time on the shared BuildKit instance.
+    # `queue: max` keeps pending CI and BrowserStack runs queued instead of
+    # cancelling them; `cancel-in-progress: false` keeps running jobs safe.
+    concurrency:
+      group: ext-scriptlets-buildkit
+      cancel-in-progress: false
+      queue: max
     permissions:
       # Least privilege: CI only checks out and builds; it never pushes from
       # this workflow, so the default token permissions are reduced.
@@ -60,3 +69,199 @@ jobs:
         with:
           name: npm-package
           path: artifacts/scriptlets.tgz
+
+  browserstack-smoke:
+    name: BrowserStack smoke
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' }}
+    runs-on: team-extensions
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    concurrency:
+      group: ext-scriptlets-buildkit
+      cancel-in-progress: false
+      queue: max
+    outputs:
+      has-browserstack: ${{ steps.credentials.outputs.available }}
+      watchdog-minutes: ${{ steps.verify-report.outputs.watchdog-minutes }}
+      job-timeout-minutes: ${{ steps.verify-report.outputs.job-timeout-minutes }}
+    steps:
+      - name: Check BrowserStack credentials
+        id: credentials
+        env:
+          BROWSERSTACK_USER: ${{ secrets.BROWSERSTACK_USER }}
+          BROWSERSTACK_PASSWORD: ${{ secrets.BROWSERSTACK_PASSWORD }}
+        run: |
+          if [ -n "$BROWSERSTACK_USER" ] && [ -n "$BROWSERSTACK_PASSWORD" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set dev version
+        uses: >-
+          AdGuardSoftwareLimited/ext-shared-actions/.github/actions/set-dev-version@master
+
+      - name: Skip BrowserStack tests
+        if: ${{ steps.credentials.outputs.available != 'true' }}
+        run: echo "::warning::BrowserStack tests skipped — BROWSERSTACK_USER or BROWSERSTACK_PASSWORD is not configured"
+
+      - name: Run BrowserStack smoke
+        if: ${{ steps.credentials.outputs.available == 'true' }}
+        env:
+          BROWSERSTACK_USER: ${{ secrets.BROWSERSTACK_USER }}
+          BROWSERSTACK_KEY: ${{ secrets.BROWSERSTACK_PASSWORD }}
+        run: >-
+          DOCKER_BUILDKIT=1 docker build --progress plain
+          --target browserstack-smoke-output
+          --output ./artifacts/browserstack-smoke
+          --no-cache-filter browserstack-smoke
+          --secret id=BROWSERSTACK_USER,env=BROWSERSTACK_USER
+          --secret id=BROWSERSTACK_KEY,env=BROWSERSTACK_KEY
+          .
+
+      - name: Upload BrowserStack smoke report
+        if: ${{ always() && steps.credentials.outputs.available == 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: browserstack-smoke
+          path: artifacts/browserstack-smoke
+          if-no-files-found: error
+
+      - name: Verify BrowserStack smoke report
+        id: verify-report
+        if: ${{ always() && steps.credentials.outputs.available == 'true' }}
+        run: |
+          set -euo pipefail
+          report=./artifacts/browserstack-smoke/browserstack-smoke.json
+          if [ ! -s "$report" ]; then
+            echo "::error::BrowserStack smoke report was not exported"
+            exit 1
+          fi
+          if ! jq -e '
+            (.mode == "smoke")
+            and (.error == null)
+            and (.pageCount > 0)
+            and ((.targets | length) == 8)
+            and all(.targets[];
+              (.status == "passed")
+              and (.error == null)
+              and (.actualBrowserVersion != null)
+              and (.durationMs > 0)
+              and ((.sessionIds | length) > 0)
+              and ((.pages | length) == 1)
+              and (.pages[0].fileName == "helpers-noop.html")
+              and (.pages[0].status == "passed")
+              and (.pages[0].error == null)
+            )
+            and ((."watchdog-minutes" | type) == "number")
+            and (."watchdog-minutes" >= 1)
+            and (."watchdog-minutes" <= 330)
+            and ((."job-timeout-minutes" | type) == "number")
+            and (."job-timeout-minutes" == (."watchdog-minutes" + 30))
+            and (."job-timeout-minutes" <= 360)
+          ' "$report" > /dev/null; then
+            echo "::error::BrowserStack smoke run failed; see the browserstack-smoke artifact"
+            jq -r '
+              "targets: \(.targets | map(select(.status != "passed")) | length) failed of \(.targets | length)",
+              (.targets[] | select(.status != "passed" or .error != null)
+                | "target \(.target.id): \(.status) \(.error // "")"),
+              (.targets[] as $target | $target.pages[]
+                | select(.status != "passed" or .error != null)
+                | "target \($target.target.id) page \(.fileName): \(.status) \(.error // "")")
+            ' "$report" || true
+            exit 1
+          fi
+          echo "watchdog-minutes=$(jq -r '."watchdog-minutes"' "$report")" >> "$GITHUB_OUTPUT"
+          echo "job-timeout-minutes=$(jq -r '."job-timeout-minutes"' "$report")" >> "$GITHUB_OUTPUT"
+
+  browserstack:
+    name: BrowserStack full
+    needs: browserstack-smoke
+    # Manual diagnostics only: never run full on schedule. Nightly runs smoke
+    # until a separate task makes the full browser matrix green.
+    if: >-
+      ${{
+        github.event_name == 'workflow_dispatch'
+        && inputs.run_full == true
+        && needs.browserstack-smoke.outputs.has-browserstack == 'true'
+      }}
+    runs-on: team-extensions
+    timeout-minutes: ${{ fromJSON(needs.browserstack-smoke.outputs.job-timeout-minutes || '210') }}
+    permissions:
+      contents: read
+    concurrency:
+      group: ext-scriptlets-buildkit
+      cancel-in-progress: false
+      queue: max
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set dev version
+        uses: >-
+          AdGuardSoftwareLimited/ext-shared-actions/.github/actions/set-dev-version@master
+
+      - name: Run BrowserStack full
+        env:
+          BROWSERSTACK_USER: ${{ secrets.BROWSERSTACK_USER }}
+          BROWSERSTACK_KEY: ${{ secrets.BROWSERSTACK_PASSWORD }}
+        run: >-
+          DOCKER_BUILDKIT=1 docker build --progress plain
+          --target browserstack-output
+          --output ./artifacts/browserstack-full
+          --no-cache-filter browserstack
+          --build-arg BROWSERSTACK_WATCHDOG_MINUTES=${{ needs.browserstack-smoke.outputs.watchdog-minutes }}
+          --secret id=BROWSERSTACK_USER,env=BROWSERSTACK_USER
+          --secret id=BROWSERSTACK_KEY,env=BROWSERSTACK_KEY
+          .
+
+      - name: Upload BrowserStack full results
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: browserstack-results
+          path: artifacts/browserstack-full
+          if-no-files-found: error
+
+      - name: Verify BrowserStack full report
+        if: ${{ always() }}
+        run: |
+          set -euo pipefail
+          report=./artifacts/browserstack-full/browserstack-full.json
+          if [ ! -s "$report" ]; then
+            echo "::error::BrowserStack full report was not exported"
+            exit 1
+          fi
+          if ! jq -e '
+            (.mode == "full")
+            and (.error == null)
+            and (.pageCount > 0)
+            and ((.targets | length) == 8)
+            and (. as $run | all($run.targets[];
+              (.status == "passed")
+              and (.error == null)
+              and (.actualBrowserVersion != null)
+              and (.durationMs > 0)
+              and ((.sessionIds | length) > 0)
+              and ((.pages | length) == $run.pageCount)
+              and all(.pages[];
+                (.status == "passed")
+                and (.error == null)
+              )
+            ))
+          ' "$report" > /dev/null; then
+            echo "::error::BrowserStack full run failed; see the browserstack-results artifact"
+            jq -r '
+              "targets: \(.targets | map(select(.status != "passed")) | length) failed of \(.targets | length)",
+              (.targets[] | select(.status != "passed" or .error != null)
+                | "target \(.target.id): \(.status) \(.error // "")"),
+              (.targets[] as $target | $target.pages[]
+                | select(.status != "passed" or .error != null)
+                | "target \($target.target.id) page \(.fileName): \(.status) \(.error // "")")
+            ' "$report" || true
+            exit 1
+          fi

@@ -135,6 +135,15 @@ module.exports = {
                 'prefer-object-spread': 0,
             },
         },
+        // Node tools and Vitest specs are checked by tsconfig.node.json
+        // because the root tsconfig keeps the browser-only DOM lib.
+        {
+            files: ['tools/**/*.ts', '**/*.spec.ts'],
+            parserOptions: {
+                tsconfigRootDir: path.join(__dirname),
+                project: 'tsconfig.node.json',
+            },
+        },
         // Array destructuring is not allowed according to the
         // ReferenceError: _slicedToArray is not defined
         {
@@ -159,6 +168,14 @@ module.exports = {
         // active for every other script.
         {
             files: ['scripts/test.js'],
+            rules: {
+                'import/no-relative-packages': 0,
+            },
+        },
+        // tools/browserstack imports tests/server across the tests workspace
+        // package boundary.
+        {
+            files: ['tools/browserstack/**/*.ts'],
             rules: {
                 'import/no-relative-packages': 0,
             },
