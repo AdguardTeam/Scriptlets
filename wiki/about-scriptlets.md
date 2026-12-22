@@ -3966,36 +3966,16 @@ example.org#%#//scriptlet('set-cookie-reload', name, value[, path[, domain]])
 ```
 
 - `name` — required, cookie name to be set
-- `value` — required, cookie value; possible values:
-    - positive decimal integer `<= 32767`
-    - one of the predefined constants in any case variation:
-        - `true` / `t`
-        - `false` / `f`
-        - `yes` / `y`
-        - `no` / `n`
-        - `ok`
-        - `on` / `off`
-        - `all`
-        - `accept`/ `accepted` / `notaccepted`
-        - `reject` / `rejected`
-        - `allow` / `allowed`
-        - `declined`
-        - `disallow` / `deny` / `denied`
-        - `enable` / `enabled`
-        - `disable` / `disabled`
-        - `mandatory`
-        - `necessary` / `required`
-        - `hide` / `hidden`
-        - `essential` / `nonessential`
-        - `checked` / `unchecked`
-        - `forbidden` / `forever`
-        - `emptyArr` to set an empty array `[]`
-        - `emptyObj` to set an empty object `{}`
+- `value` — required, cookie value; the same values as in [set-cookie](#set-cookie) are allowed
 - `path` — optional, cookie path, defaults to `/`; possible values:
     - `/` — root path
-    - `none` — to set no path at all
-- `domain` — optional, cookie domain, if not set origin will be set as domain,
-             if the domain does not match the origin, the cookie will not be set
+    - `none` — to set no path at all, so the browser uses its default path, i.e. the directory of the page
+- `domain` — optional, cookie domain, if not set the cookie is set without a domain,
+             i.e. only for the host of the page and not for its subdomains,
+             if the origin of the page does not contain the domain, the cookie will not be set
+
+  For either supported path value, a `__Host-` cookie uses Path `/` and stays on the page's host:
+  a supplied domain is only checked against the origin and is not set on such a cookie.
 
 > Note that the scriptlet does not encode a cookie name,
 > e.g. name 'a:b' will be set as 'a:b' and not as 'a%3Ab'.
@@ -4035,7 +4015,7 @@ example.org#%#//scriptlet('set-cookie', name, value[, path[, domain]])
 
 - `name` — required, cookie name to be set
 - `value` — required, cookie value; possible values:
-    - positive decimal integer `<= 32767`
+    - decimal integer from `-32767` to `32767`, e.g. `-1`, set as given, e.g. `00` as `00`
     - one of the predefined constants in any case variation:
         - `true` / `t`
         - `false` / `f`
@@ -4044,26 +4024,44 @@ example.org#%#//scriptlet('set-cookie', name, value[, path[, domain]])
         - `ok`
         - `on` / `off`
         - `all`
-        - `accept`/ `accepted` / `notaccepted`
+        - `none`
+        - `accept` / `accepted` / `notaccepted`
         - `reject` / `rejected`
         - `allow` / `allowed`
-        - `declined`
+        - `approved` / `disapproved`
+        - `agree` / `disagree`
+        - `decline` / `declined`
+        - `dismiss` / `dismissed`
+        - `granted` / `given`
         - `disallow` / `deny` / `denied`
         - `enable` / `enabled`
         - `disable` / `disabled`
         - `mandatory`
+        - `functional`
         - `necessary` / `required`
         - `hide` / `hidden`
         - `essential` / `nonessential`
         - `checked` / `unchecked`
         - `forbidden` / `forever`
+        - `set` / `unset`
+        - `done` / `closed` / `next`
+    - one of the predefined constants in exact case:
         - `emptyArr` to set an empty array `[]`
         - `emptyObj` to set an empty object `{}`
+    - any of the values above in double quotes, e.g. `"no"` or `"1"`, set with the quotes,
+      except `emptyArr` and `emptyObj`
+
+  The same values are allowed in [set-cookie-reload](#set-cookie-reload),
+  [set-local-storage-item](#set-local-storage-item) and [set-session-storage-item](#set-session-storage-item).
 - `path` — optional, cookie path, defaults to `/`; possible values:
     - `/` — root path
-    - `none` — to set no path at all
-- `domain` — optional, cookie domain, if not set origin will be set as domain,
-             if the domain does not match the origin, the cookie will not be set
+    - `none` — to set no path at all, so the browser uses its default path, i.e. the directory of the page
+- `domain` — optional, cookie domain, if not set the cookie is set without a domain,
+             i.e. only for the host of the page and not for its subdomains,
+             if the origin of the page does not contain the domain, the cookie will not be set
+
+  For either supported path value, a `__Host-` cookie uses Path `/` and stays on the page's host:
+  a supplied domain is only checked against the origin and is not set on such a cookie.
 
 > Note that the scriptlet does not encode a cookie name,
 > e.g. name 'a:b' will be set as 'a:b' and not as 'a%3Ab'.
@@ -4079,7 +4077,7 @@ example.org#%#//scriptlet('set-cookie', 'gdpr-settings-cookie', 'true')
 
 example.org#%#//scriptlet('set-cookie', 'cookie_consent', 'ok', 'none')
 
-example.org#%#//scriptlet('set-cookie-reload', 'test', '1', 'none', 'example.org')
+example.org#%#//scriptlet('set-cookie', 'test', '1', 'none', 'example.org')
 ```
 
 [Scriptlet source](../src/scriptlets/set-cookie.js)
@@ -4107,28 +4105,18 @@ example.com#%#//scriptlet('set-local-storage-item', 'key', 'value')
 - `key` — required, key name to be set. Should be a string for setting,
   but it also can be a regular expression for removing items from localStorage.
 - `value` — required, key value; possible values:
-    - positive decimal integer `<= 32767`
-    - one of the predefined constants in any case variation:
+    - any value allowed in [set-cookie](#set-cookie), e.g. `1`, `true`, `necessary` or `emptyArr`
+    - one of the following constants in any case variation, stored as text in the given case, e.g. `NULL` as `NULL`:
         - `undefined`
-        - `false`
-        - `true`
         - `null`
-        - `emptyObj` — empty object
-        - `emptyArr` — empty array
-        - `''` — empty string
-        - `yes`
-        - `no`
-        - `on`
-        - `off`
-        - `accept`
-        - `accepted`
-        - `reject`
-        - `rejected`
-        - `allowed`
-        - `denied`
-        - `$remove$` — remove specific item from localStorage
-        - `forbidden`
-        - `forever`
+    - one of the following constants, stored as text:
+        - `[]` — empty array
+        - `{}` — empty object
+        - `""` — empty string in double quotes
+    - `undefined`, `null`, `[]`, `{}` and `""` in double quotes, e.g. `"null"` or `"[]"`, stored with the quotes
+    - `''` — empty string; it should be specified explicitly, as the item is not set if the value is omitted
+    - `$remove$` in exact case — remove specific item from localStorage;
+      other case variations, e.g. `$REMOVE$`, and `"$remove$"` in quotes are not allowed
 
 ### Examples
 
@@ -4186,30 +4174,20 @@ example.com#%#//scriptlet('set-session-storage-item', 'key', 'value')
 ```
 
 - `key` — required, key name to be set. Should be a string for setting,
-  but it also can be a regular expression for removing items from localStorage.
+  but it also can be a regular expression for removing items from sessionStorage.
 - `value` — required, key value; possible values:
-    - positive decimal integer `<= 32767`
-    - one of the predefined constants in any case variation:
+    - any value allowed in [set-cookie](#set-cookie), e.g. `1`, `true`, `necessary` or `emptyArr`
+    - one of the following constants in any case variation, stored as text in the given case, e.g. `NULL` as `NULL`:
         - `undefined`
-        - `false`
-        - `true`
         - `null`
-        - `emptyObj` — empty object
-        - `emptyArr` — empty array
-        - `''` — empty string
-        - `yes`
-        - `no`
-        - `on`
-        - `off`
-        - `accept`
-        - `accepted`
-        - `reject`
-        - `rejected`
-        - `allowed`
-        - `denied`
-        - `$remove$` — remove specific item from sessionStorage
-        - `forbidden`
-        - `forever`
+    - one of the following constants, stored as text:
+        - `[]` — empty array
+        - `{}` — empty object
+        - `""` — empty string in double quotes
+    - `undefined`, `null`, `[]`, `{}` and `""` in double quotes, e.g. `"null"` or `"[]"`, stored with the quotes
+    - `''` — empty string; it should be specified explicitly, as the item is not set if the value is omitted
+    - `$remove$` in exact case — remove specific item from sessionStorage;
+      other case variations, e.g. `$REMOVE$`, and `"$remove$"` in quotes are not allowed
 
 ### Examples
 
