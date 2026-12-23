@@ -45,6 +45,8 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ### Security
 
+- The “Click to load” button in `click2load.html` now opens only HTTP and HTTPS links.
+
 [#591]: https://github.com/AdguardTeam/Scriptlets/issues/591
 
 ## [3.0.1] - 2026-12-11
