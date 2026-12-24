@@ -3,12 +3,59 @@
  * which use it, as the global object of Vitest is not the window of jsdom.
  */
 
-import { trackPageWatchers } from '../helpers';
+import { trackPageWatchers, testIf } from '../helpers';
 
 const { test, module } = QUnit;
 const name = 'trackPageWatchers test helper';
 
 const TYPE = 'track-page-watchers-test';
+
+const throwsOnInvalidListener = (() => {
+    const probeType = 'track-page-watchers-probe';
+    try {
+        document.addEventListener(probeType, 'not a listener');
+        return false;
+    } catch (e) {
+        return e instanceof TypeError;
+    } finally {
+        try {
+            document.removeEventListener(probeType, 'not a listener');
+        } catch (e) {
+            // the invalid listener was not registered, so there is nothing to remove
+        }
+    }
+})();
+
+const throwsOnNonWritableWrite = (() => {
+    const property = '__trackPageWatchersReadonlyProbe';
+    let throws = false;
+    try {
+        const descriptor = Object.getOwnPropertyDescriptor(window, property);
+        try {
+            Object.defineProperty(window, property, {
+                configurable: true,
+                writable: false,
+                value: 0,
+            });
+            try {
+                (function assignReadonlyProperty() {
+                    window[property] = 1;
+                }());
+            } catch (e) {
+                throws = e instanceof TypeError;
+            }
+        } finally {
+            if (descriptor) {
+                Object.defineProperty(window, property, descriptor);
+            } else {
+                delete window[property];
+            }
+        }
+    } catch (e) {
+        throws = false;
+    }
+    return throws;
+})();
 
 let stop = () => {};
 
@@ -53,16 +100,22 @@ test('Removes the listeners added to window and document, and keeps the ones add
     assert.deepEqual([before.calls, onDocument.calls, onWindow.calls], [1, 0, 0], 'only the one added before');
 });
 
-test('Records a listener only once it has been added, so that an invalid one does not stop the cleanup', (assert) => {
-    stop = trackPageWatchers();
-    // e.g. caught by the code which adds it, as `Kameleoon.API.Utils.addEventListener()`
-    assert.throws(() => document.addEventListener(TYPE, 'not a listener'), TypeError, 'invalid listener');
-    const valid = createListener();
-    document.addEventListener(TYPE, valid.listener);
-    stop();
-    document.dispatchEvent(new Event(TYPE));
-    assert.strictEqual(valid.calls, 0, 'the valid listener is removed');
-});
+testIf(
+    throwsOnInvalidListener,
+    name,
+    'Records a listener only once it has been added, so that an invalid one does not stop the cleanup',
+    'addEventListener does not throw TypeError for an invalid listener',
+    (assert) => {
+        stop = trackPageWatchers();
+        // e.g. caught by the code which adds it, as `Kameleoon.API.Utils.addEventListener()`
+        assert.throws(() => document.addEventListener(TYPE, 'not a listener'), TypeError, 'invalid listener');
+        const valid = createListener();
+        document.addEventListener(TYPE, valid.listener);
+        stop();
+        document.dispatchEvent(new Event(TYPE));
+        assert.strictEqual(valid.calls, 0, 'the valid listener is removed');
+    },
+);
 
 test('Removes a listener from the target and with the capture flag which it has been added with', (assert) => {
     stop = trackPageWatchers();
@@ -139,27 +192,33 @@ test('Passes the arguments as they are, with options and a name converted once',
     }
 });
 
-test('Restores what it has replaced if it cannot replace a function', (assert) => {
-    const descriptor = Object.getOwnPropertyDescriptor(window, 'MutationObserver');
-    // e.g. of a fixture, configurable but not writable
-    Object.defineProperty(window, 'MutationObserver', { ...descriptor, writable: false });
-    try {
-        // assigned, so that `afterEach` stops it if it does not throw
-        assert.throws(() => {
-            stop = trackPageWatchers();
-        }, TypeError, 'throws');
-        assert.deepEqual(
-            [
-                Object.prototype.hasOwnProperty.call(window, 'addEventListener'),
-                Object.prototype.hasOwnProperty.call(document, 'addEventListener'),
-            ],
-            [false, false],
-            'the methods of window and document are restored',
-        );
-    } finally {
-        Object.defineProperty(window, 'MutationObserver', descriptor);
-    }
-});
+testIf(
+    throwsOnNonWritableWrite,
+    name,
+    'Restores what it has replaced if it cannot replace a function',
+    'Strict assignment to a non-writable property does not throw TypeError',
+    (assert) => {
+        const descriptor = Object.getOwnPropertyDescriptor(window, 'MutationObserver');
+        // e.g. of a fixture, configurable but not writable
+        Object.defineProperty(window, 'MutationObserver', { ...descriptor, writable: false });
+        try {
+            // assigned, so that `afterEach` stops it if it does not throw
+            assert.throws(() => {
+                stop = trackPageWatchers();
+            }, TypeError, 'throws');
+            assert.deepEqual(
+                [
+                    Object.prototype.hasOwnProperty.call(window, 'addEventListener'),
+                    Object.prototype.hasOwnProperty.call(document, 'addEventListener'),
+                ],
+                [false, false],
+                'the methods of window and document are restored',
+            );
+        } finally {
+            Object.defineProperty(window, 'MutationObserver', descriptor);
+        }
+    },
+);
 
 test('Restores an own addEventListener, e.g. a spy of the test, or the method of the prototype', (assert) => {
     let spyCalls = 0;

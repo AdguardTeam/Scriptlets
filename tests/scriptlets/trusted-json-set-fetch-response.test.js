@@ -4,6 +4,7 @@ import {
     clearGlobalProps,
     useUnreadableStackTrace,
     getLogs,
+    skipTest,
 } from '../helpers';
 
 const { test, module } = QUnit;
@@ -32,9 +33,7 @@ module(name, { beforeEach, afterEach });
 const isSupported = typeof fetch !== 'undefined' && typeof Proxy !== 'undefined' && typeof Response !== 'undefined';
 
 if (!isSupported) {
-    test('unsupported', (assert) => {
-        assert.ok(true, 'Browser does not support it');
-    });
+    skipTest(name, 'unsupported', 'fetch, Proxy or Response is not supported');
 } else {
     test('sets an existing property in the fetch JSON response', async (assert) => {
         const done = assert.async();

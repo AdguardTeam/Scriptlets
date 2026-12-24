@@ -1,5 +1,5 @@
 /* eslint-disable no-underscore-dangle, no-console */
-import { runScriptlet, clearGlobalProps } from '../helpers';
+import { runScriptlet, clearGlobalProps, skipTest } from '../helpers';
 
 const { test, module } = QUnit;
 const name = 'inject-css-in-shadow-dom';
@@ -59,9 +59,7 @@ module(name, { beforeEach, afterEach });
 const isSupported = typeof Element.prototype.attachShadow !== 'undefined';
 
 if (!isSupported) {
-    test('unsupported', (assert) => {
-        assert.ok(true, 'Browser does not support it');
-    });
+    skipTest(name, 'unsupported', 'Element.prototype.attachShadow is not supported');
 } else {
     test('apply style to all shadow dom subtrees', (assert) => {
         runScriptlet(name, [CSS_TEXT1]);

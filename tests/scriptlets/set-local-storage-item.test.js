@@ -1,5 +1,10 @@
 /* eslint-disable no-underscore-dangle */
-import { runScriptlet, clearGlobalProps, isSafariBrowser } from '../helpers';
+import {
+    runScriptlet,
+    clearGlobalProps,
+    isSafariBrowser,
+    skipTest,
+} from '../helpers';
 
 const { test, module } = QUnit;
 const name = 'set-local-storage-item';
@@ -21,10 +26,7 @@ const clearStorageItem = (iName) => {
 };
 
 if (isSafariBrowser()) {
-    // TODO: fix for safari 10
-    test('unsupported', (assert) => {
-        assert.ok(true, 'does not work in Safari 10');
-    });
+    skipTest(name, 'unsupported', 'Storage scriptlets are not supported in Safari');
 } else {
     test('Checking if alias name works', (assert) => {
         const adgParams = {

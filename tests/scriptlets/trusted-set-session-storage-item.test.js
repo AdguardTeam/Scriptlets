@@ -1,5 +1,10 @@
 /* eslint-disable no-underscore-dangle */
-import { runScriptlet, clearGlobalProps, isSafariBrowser } from '../helpers';
+import {
+    runScriptlet,
+    clearGlobalProps,
+    isSafariBrowser,
+    skipTest,
+} from '../helpers';
 
 const { test, module } = QUnit;
 const name = 'trusted-set-session-storage-item';
@@ -21,9 +26,7 @@ const clearStorageItem = (iName) => {
 };
 
 if (isSafariBrowser()) {
-    test('unsupported', (assert) => {
-        assert.ok(true, 'does not work in Safari 10');
-    });
+    skipTest(name, 'unsupported', 'Storage scriptlets are not supported in Safari');
 } else {
     test('Set sessionStorage item', (assert) => {
         let iName = '__test-item_true';

@@ -3,7 +3,12 @@
  * as in the tests of the redirect resources which use it.
  */
 
-import { recordPageEffects } from '../helpers';
+import {
+    recordPageEffects,
+    HAS_RESOURCE_OBSERVER,
+    HAS_RESOURCE_TIMING,
+    testIf,
+} from '../helpers';
 
 const { test, module } = QUnit;
 const name = 'recordPageEffects test helper';
@@ -70,7 +75,8 @@ test('Records requests, cookies, storage items and elements, and restores the pa
     assert.false(Object.prototype.hasOwnProperty.call(navigator, 'sendBeacon'), 'sendBeacon is restored');
 });
 
-test('Records a loaded resource, also after the buffer of the resource timing is cleared', async (assert) => {
+const testTitle = 'Records a loaded resource, also after the buffer of the resource timing is cleared';
+const callback = async (assert) => {
     const nativeFetch = window.fetch;
     const recorder = recordPageEffects();
     try {
@@ -91,7 +97,14 @@ test('Records a loaded resource, also after the buffer of the resource timing is
     } finally {
         recorder.stop();
     }
-});
+};
+testIf(
+    HAS_RESOURCE_OBSERVER || HAS_RESOURCE_TIMING,
+    name,
+    testTitle,
+    'PerformanceObserver and performance.getEntriesByType are not supported',
+    callback,
+);
 
 test('Restores own properties of the test, e.g. spies, and deletes only the ones which it has added', (assert) => {
     let spyCalls = 0;

@@ -12,7 +12,6 @@ import {
     BrowserStackShutdownError,
     BrowserStackTunnelError,
     BrowserStackTunnelTimeoutError,
-    PageFailureError,
     TargetTeardownError,
     getRetryDelayMs,
     isBrowserStackSessionBusyError,
@@ -113,9 +112,8 @@ describe('BrowserStack scheduler', () => {
         expect(operation).toHaveBeenCalledTimes(3);
     });
 
-    it('does not retry assertion failures or page timeouts', async () => {
+    it('does not retry page timeouts shutdown teardown tunnel timeouts or plain errors', async () => {
         const failures: unknown[] = [
-            new PageFailureError('assertion failed'),
             new error.TimeoutError('page timed out'),
             new BrowserStackShutdownError('shutdown'),
             new BrowserStackTunnelTimeoutError('tunnel start timeout'),

@@ -1,12 +1,17 @@
-import { type WebDriver } from 'selenium-webdriver';
+import { error, type WebDriver } from 'selenium-webdriver';
 
 import { PAGE_TIMEOUT_MS } from './config';
 import { STATUS } from './constants';
 import { createFailedTargetReport, getErrorMessage } from './helpers';
-import { aggregatePageResult } from './results';
+import {
+    aggregatePageResult,
+    buildTargetSummary,
+    createNotRunPage,
+    foldPageStatuses,
+    getTargetError,
+} from './results';
 import {
     BrowserStackShutdownError,
-    PageFailureError,
     TargetTeardownError,
     mapWithConcurrency,
     withRetries,
@@ -35,7 +40,8 @@ export const PAGE_READINESS_SCRIPT = [
 ].join('\n');
 
 /**
- * ES5 result extraction: returns all modules and tests of the page.
+ * ES5 result extraction: returns all modules and tests of the page with
+ * their full names and skip reasons.
  */
 export const READ_REPORTER_SCRIPT = [
     'var reporter = window.jsReporter;',
@@ -44,7 +50,9 @@ export const READ_REPORTER_SCRIPT = [
     '}',
     'var moduleEnds = reporter.moduleEnds || [];',
     'var modules = [];',
+    'var skipReasons = window.__skipReasons || {};',
     'var i;',
+    'var j;',
     'for (i = 0; i < moduleEnds.length; i += 1) {',
     '    var moduleEnd = moduleEnds[i];',
     '    modules.push({',
@@ -59,11 +67,27 @@ export const READ_REPORTER_SCRIPT = [
     'for (i = 0; i < testKeys.length; i += 1) {',
     '    var key = testKeys[i];',
     '    var testEnd = reporter.testEnds[key];',
+    '    var fullName = [];',
+    '    if (Object.prototype.toString.call(testEnd.fullName) === \'[object Array]\') {',
+    '        for (j = 0; j < testEnd.fullName.length; j += 1) {',
+    '            fullName.push(testEnd.fullName[j]);',
+    '        }',
+    '    }',
+    '    var skipKey = fullName.join(\' > \');',
+    '    var skipReason = null;',
+    '    if (Object.prototype.hasOwnProperty.call(skipReasons, skipKey)) {',
+    '        var storedReason = skipReasons[skipKey];',
+    '        if (typeof storedReason === \'string\' && storedReason.length > 0) {',
+    '            skipReason = storedReason;',
+    '        }',
+    '    }',
     '    testEnds[key] = {',
     '        name: testEnd.name,',
     '        status: testEnd.status,',
     '        runtime: testEnd.runtime,',
-    '        errors: testEnd.errors || []',
+    '        errors: testEnd.errors || [],',
+    '        fullName: fullName,',
+    '        skipReason: skipReason',
     '    };',
     '}',
     'return {',
@@ -165,9 +189,8 @@ const buildPageUrl = (baseUrl: string, fileName: string): string => {
  *
  * @param driver Selenium driver.
  * @param url Test page URL.
- * @returns Page result.
- * @throws When the page cannot be loaded, times out, or reporter data is
- * missing or malformed.
+ * @returns Page result; malformed reporter data yields a failed page.
+ * @throws When the page cannot be loaded or timed out.
  */
 export const runPage = async (driver: WebDriver, url: string): Promise<PageResult> => {
     const fileName = getFileNameFromUrl(url);
@@ -184,8 +207,8 @@ export const runPage = async (driver: WebDriver, url: string): Promise<PageResul
 /**
  * Runs all pages for one target with infrastructure retries.
  *
- * The report pages describe one attempt: the complete successful attempt, or
- * the partial pages of the last actual attempt for a terminal failure.
+ * Failed and skipped pages do not stop the target. A retry starts from the
+ * first not-run or infra page and keeps pages which already finished.
  *
  * @param target BrowserStack target.
  * @param files Test page file names.
@@ -202,42 +225,69 @@ export const runTarget = async (
     shouldContinue: () => boolean = () => true,
 ): Promise<TargetReport> => {
     const startedAt = Date.now();
+    const pages = files.map((fileName) => createNotRunPage(fileName));
     const report: TargetReport = {
         target,
-        status: STATUS.FAILED,
+        status: STATUS.NOT_RUN,
         sessionIds: [],
         actualBrowserVersion: null,
         attempts: 0,
         durationMs: 0,
-        pages: [],
+        pages,
+        summary: buildTargetSummary(pages),
         error: null,
     };
+    let failure: unknown = null;
+    let forceFailed = false;
+
     const finish = (): TargetReport => {
         report.durationMs = Date.now() - startedAt;
+        report.summary = buildTargetSummary(report.pages);
+        const status = forceFailed ? STATUS.FAILED : foldPageStatuses(report.pages);
+        const causeMessage = failure ? getErrorMessage(failure) : null;
+        report.status = status;
+        report.error = getTargetError(target, status, report.pages, causeMessage);
         return report;
     };
 
-    if (!shouldContinue()) {
-        report.error = new BrowserStackShutdownError(
-            `BrowserStack run was shut down before target ${target.id} started`,
-        ).message;
+    const markPagesNotRunFrom = (fromIndex: number): void => {
+        for (let index = fromIndex; index < pages.length; index += 1) {
+            pages[index] = createNotRunPage(files[index]);
+        }
+    };
+
+    const findFirstPendingIndex = (): number => {
+        for (let index = 0; index < pages.length; index += 1) {
+            const pageStatus = pages[index].status;
+            if (pageStatus === STATUS.NOT_RUN || pageStatus === STATUS.INFRA) {
+                return index;
+            }
+        }
+        return pages.length;
+    };
+
+    if (files.length === 0) {
+        failure = new Error(`No test files to run for target ${target.id}`);
+        forceFailed = true;
         return finish();
     }
-    if (files.length === 0) {
-        report.error = `No test files to run for target ${target.id}`;
+    if (!shouldContinue()) {
+        failure = new BrowserStackShutdownError(
+            `BrowserStack run was shut down before target ${target.id} started`,
+        );
         return finish();
     }
 
     try {
         await withRetries(async (attempt) => {
+            const startIndex = findFirstPendingIndex();
             if (!shouldContinue()) {
+                markPagesNotRunFrom(startIndex);
                 throw new BrowserStackShutdownError(
                     `BrowserStack run was shut down before target ${target.id} attempt ${attempt}`,
                 );
             }
             report.attempts = attempt;
-            const attemptPages: PageResult[] = [];
-            report.pages = attemptPages;
 
             let session: DriverSession | null = null;
             let attemptError: unknown = null;
@@ -266,8 +316,9 @@ export const runTarget = async (
                     report.actualBrowserVersion = actualVersion;
                 }
 
-                for (let index = 0; index < files.length; index += 1) {
+                for (let index = startIndex; index < files.length; index += 1) {
                     if (!shouldContinue()) {
+                        markPagesNotRunFrom(index);
                         throw new BrowserStackShutdownError(
                             `BrowserStack run was shut down during target ${target.id}`,
                         );
@@ -278,21 +329,51 @@ export const runTarget = async (
                         // eslint-disable-next-line no-await-in-loop
                         pageResult = await runPage(driver, buildPageUrl(baseUrl, fileName));
                     } catch (caught) {
-                        attemptPages.push({
+                        if (!shouldContinue()) {
+                            markPagesNotRunFrom(index);
+                            throw new BrowserStackShutdownError(
+                                `BrowserStack run was shut down during target ${target.id}`,
+                            );
+                        }
+                        if (caught instanceof error.TimeoutError) {
+                            pages[index] = {
+                                fileName,
+                                status: STATUS.TIMEOUT,
+                                modules: [],
+                                tests: {},
+                                summary: {
+                                    passed: 0,
+                                    failed: 0,
+                                    skipped: 0,
+                                },
+                                skipReason: null,
+                                error: getErrorMessage(caught),
+                            };
+                            // eslint-disable-next-line no-continue
+                            continue;
+                        }
+                        pages[index] = {
                             fileName,
-                            status: STATUS.FAILED,
+                            status: STATUS.INFRA,
                             modules: [],
                             tests: {},
+                            summary: {
+                                passed: 0,
+                                failed: 0,
+                                skipped: 0,
+                            },
+                            skipReason: null,
                             error: getErrorMessage(caught),
-                        });
+                        };
                         throw caught;
                     }
-                    attemptPages.push(pageResult);
-                    if (pageResult.status !== STATUS.PASSED) {
-                        throw new PageFailureError(
-                            pageResult.error ?? `Page ${fileName} failed`,
+                    if (!shouldContinue()) {
+                        markPagesNotRunFrom(index);
+                        throw new BrowserStackShutdownError(
+                            `BrowserStack run was shut down during target ${target.id}`,
                         );
                     }
+                    pages[index] = pageResult;
                 }
             } catch (caught) {
                 attemptError = caught;
@@ -315,15 +396,23 @@ export const runTarget = async (
                     `BrowserStack session for ${target.id} teardown failed: ${getErrorMessage(closeError)}`,
                 );
             }
-
-            report.status = STATUS.PASSED;
-            report.error = null;
         }, {
             shouldContinue,
         });
     } catch (caught) {
-        report.status = STATUS.FAILED;
-        report.error = getErrorMessage(caught);
+        if (caught instanceof TargetTeardownError) {
+            failure = caught;
+            forceFailed = true;
+        } else if (!shouldContinue()) {
+            markPagesNotRunFrom(findFirstPendingIndex());
+            failure = new BrowserStackShutdownError(
+                `BrowserStack run was shut down during target ${target.id}`,
+            );
+            forceFailed = false;
+        } else {
+            failure = caught;
+            forceFailed = false;
+        }
     }
 
     return finish();
@@ -357,6 +446,7 @@ export const runTargets = async (
             new BrowserStackShutdownError(
                 `BrowserStack run was shut down before target ${target.id} started`,
             ).message,
+            files,
         );
         onTargetResult(skipped);
         return skipped;

@@ -242,25 +242,25 @@ jobs:
             and (.pageCount > 0)
             and ((.targets | length) == 8)
             and (. as $run | all($run.targets[];
-              (.status == "passed")
+              ((.status == "passed") or (.status == "skipped"))
               and (.error == null)
               and (.actualBrowserVersion != null)
               and (.durationMs > 0)
               and ((.sessionIds | length) > 0)
               and ((.pages | length) == $run.pageCount)
               and all(.pages[];
-                (.status == "passed")
+                ((.status == "passed") or (.status == "skipped"))
                 and (.error == null)
               )
             ))
           ' "$report" > /dev/null; then
             echo "::error::BrowserStack full run failed; see the browserstack-results artifact"
             jq -r '
-              "targets: \(.targets | map(select(.status != "passed")) | length) failed of \(.targets | length)",
-              (.targets[] | select(.status != "passed" or .error != null)
+              "targets: \(.targets | map(select((.status != "passed" and .status != "skipped") or .error != null)) | length) failed of \(.targets | length)",
+              (.targets[] | select((.status != "passed" and .status != "skipped") or .error != null)
                 | "target \(.target.id): \(.status) \(.error // "")"),
               (.targets[] as $target | $target.pages[]
-                | select(.status != "passed" or .error != null)
+                | select((.status != "passed" and .status != "skipped") or .error != null)
                 | "target \($target.target.id) page \(.fileName): \(.status) \(.error // "")")
             ' "$report" || true
             exit 1

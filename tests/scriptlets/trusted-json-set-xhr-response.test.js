@@ -8,6 +8,7 @@ import {
     useUnreadableStackTrace,
     sleep,
     getLogs,
+    skipTest,
 } from '../helpers';
 
 const { test, module } = QUnit;
@@ -946,7 +947,5 @@ if (isSupported) {
         assert.strictEqual(window.hit, undefined, 'hit should not fire');
     });
 } else {
-    test('unsupported', (assert) => {
-        assert.ok(true, 'Browser does not support it');
-    });
+    skipTest(name, 'unsupported', 'Proxy is not supported');
 }

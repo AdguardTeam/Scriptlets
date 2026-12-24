@@ -469,6 +469,57 @@ export const stubReadyState = (state) => {
 };
 
 /**
+ * Whether the browser can observe resource timing entries with `PerformanceObserver`.
+ */
+export const HAS_RESOURCE_OBSERVER = (() => {
+    if (typeof window === 'undefined' || typeof window.PerformanceObserver !== 'function') {
+        return false;
+    }
+    const PerformanceObserverConstructor = window.PerformanceObserver;
+    try {
+        if (
+            Array.isArray(PerformanceObserverConstructor.supportedEntryTypes)
+            && !PerformanceObserverConstructor.supportedEntryTypes.includes('resource')
+        ) {
+            return false;
+        }
+        let observer;
+        try {
+            observer = new PerformanceObserverConstructor(() => {});
+            observer.observe({ type: 'resource' });
+            return true;
+        } catch (e) {
+            return false;
+        } finally {
+            if (observer) {
+                observer.disconnect();
+            }
+        }
+    } catch (e) {
+        return false;
+    }
+})();
+
+/**
+ * Whether the browser can read resource timing entries with `performance.getEntriesByType()`.
+ */
+export const HAS_RESOURCE_TIMING = typeof performance !== 'undefined'
+    && typeof performance.getEntriesByType === 'function';
+
+/**
+ * Returns the names of the attributes of an element, also if
+ * `Element.prototype.getAttributeNames()` is not supported.
+ *
+ * @param {Element} el element
+ * @returns {string[]} attribute names in their original order
+ */
+export const getAttributeNames = (el) => (
+    typeof el.getAttributeNames === 'function'
+        ? el.getAttributeNames()
+        : Array.from(el.attributes).map((attribute) => attribute.name)
+);
+
+/**
  * Records what a resource which must not track the visitor does on the page while a test runs, until it is stopped:
  * requests, i.e. `fetch()`, `XMLHttpRequest`, `navigator.sendBeacon()` and `Image`, which are not sent, cookies
  * and storage items, which are not set, created elements, nodes added to or removed from the page outside
@@ -486,6 +537,11 @@ export const stubReadyState = (state) => {
 export const recordPageEffects = () => {
     const records = [];
     const resources = [];
+    const seenResourceNames = new Set(
+        !HAS_RESOURCE_OBSERVER && HAS_RESOURCE_TIMING
+            ? performance.getEntriesByType('resource').map((entry) => entry.name)
+            : [],
+    );
     const record = (label) => () => {
         records.push(label);
     };
@@ -534,6 +590,21 @@ export const recordPageEffects = () => {
     const recordResources = (entries) => {
         entries.forEach((entry) => resources.push(`resource:${entry.name}`));
     };
+    /**
+     * Records resource timing names which are new since the last read, so a
+     * repeated URL is not duplicated and a cleared buffer does not lose them.
+     */
+    const recordResourceTimingNames = () => {
+        if (!HAS_RESOURCE_TIMING) {
+            return;
+        }
+        performance.getEntriesByType('resource').forEach((entry) => {
+            if (!seenResourceNames.has(entry.name)) {
+                seenResourceNames.add(entry.name);
+                resources.push(`resource:${entry.name}`);
+            }
+        });
+    };
     let observer;
     let resourceObserver;
     try {
@@ -565,11 +636,16 @@ export const recordPageEffects = () => {
         observer = new MutationObserver(recordNodes);
         // the document, so that a replaced root element is recorded as well
         observer.observe(document, { childList: true, subtree: true });
-        resourceObserver = new PerformanceObserver((list) => recordResources(list.getEntries()));
-        resourceObserver.observe({ type: 'resource' });
+        if (HAS_RESOURCE_OBSERVER) {
+            resourceObserver = new window.PerformanceObserver((list) => recordResources(list.getEntries()));
+            resourceObserver.observe({ type: 'resource' });
+        }
     } catch (e) {
         if (observer) {
             observer.disconnect();
+        }
+        if (resourceObserver) {
+            resourceObserver.disconnect();
         }
         restores.forEach((restore) => restore());
         throw e;
@@ -579,7 +655,11 @@ export const recordPageEffects = () => {
         record,
         getRecords: () => {
             recordNodes(observer.takeRecords());
-            recordResources(resourceObserver.takeRecords());
+            if (resourceObserver) {
+                recordResources(resourceObserver.takeRecords());
+            } else {
+                recordResourceTimingNames();
+            }
             const result = records.concat(resources);
             if (localStorage.length !== storageLengths[0] || sessionStorage.length !== storageLengths[1]) {
                 result.push('storage length');
@@ -592,7 +672,9 @@ export const recordPageEffects = () => {
             }
             isStopped = true;
             observer.disconnect();
-            resourceObserver.disconnect();
+            if (resourceObserver) {
+                resourceObserver.disconnect();
+            }
             restores.forEach((restore) => restore());
         },
     };
@@ -1001,4 +1083,47 @@ export const checkAttrErrorForOneElement = (assert, name) => {
         isProcessed: (elem) => elem.getAttribute(attr) === value,
         errorLogPrefix: `${name}: Failed to set [${attr}="${value}"]`,
     });
+};
+
+/**
+ * Registers a skipped QUnit test and stores its skip reason by the full test
+ * name, which is the module path and test name joined with ` > `.
+ *
+ * @param {string} modulePath module path
+ * @param {string} testName test name
+ * @param {string|null} [reason] skip reason
+ * @throws {Error} when the same full test name has already been skipped
+ */
+export const skipTest = (modulePath, testName, reason) => {
+    // eslint-disable-next-line no-underscore-dangle
+    if (!window.__skipReasons) {
+        // eslint-disable-next-line no-underscore-dangle
+        window.__skipReasons = {};
+    }
+    const key = `${modulePath} > ${testName}`;
+    // eslint-disable-next-line no-underscore-dangle
+    if (Object.prototype.hasOwnProperty.call(window.__skipReasons, key)) {
+        throw new Error(`Duplicate skipped test "${key}"`);
+    }
+    window.QUnit.skip(testName);
+    // eslint-disable-next-line no-underscore-dangle
+    window.__skipReasons[key] = reason ?? null;
+};
+
+/**
+ * Registers a regular QUnit test when the condition is true, or a skipped test
+ * with the given reason otherwise.
+ *
+ * @param {boolean} condition whether the test can run
+ * @param {string} modulePath module path
+ * @param {string} testName test name
+ * @param {string|null} reason skip reason
+ * @param {Function} callback test callback
+ */
+export const testIf = (condition, modulePath, testName, reason, callback) => {
+    if (condition) {
+        window.QUnit.test(testName, callback);
+    } else {
+        skipTest(modulePath, testName, reason);
+    }
 };

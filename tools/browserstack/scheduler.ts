@@ -27,16 +27,6 @@ export class BrowserStackTunnelTimeoutError extends BrowserStackTunnelError {
 }
 
 /**
- * Page failure which must not be retried.
- */
-export class PageFailureError extends Error {
-    constructor(message: string) {
-        super(message);
-        this.name = 'PageFailureError';
-    }
-}
-
-/**
  * Error raised when the runner stops after a watchdog timeout or signal.
  */
 export class BrowserStackShutdownError extends Error {
@@ -126,8 +116,9 @@ const RETRYABLE_CODES = new Set([
  * Returns whether an error is an infrastructure error worth retrying.
  *
  * Only session creation/loss, connection errors, and tunnel errors are
- * retryable. Test failures, page failures, timeouts and shutdown errors are
- * terminal.
+ * retryable. Timeouts, shutdown errors, teardown errors, tunnel startup
+ * timeouts and plain test errors are terminal; test page failures are returned
+ * as page results and do not throw.
  *
  * @param candidate Error to classify.
  * @returns Whether the operation may be retried.
@@ -135,7 +126,6 @@ const RETRYABLE_CODES = new Set([
 export const isRetryableBrowserStackError = (candidate: unknown): boolean => {
     if (
         candidate instanceof error.TimeoutError
-        || candidate instanceof PageFailureError
         || candidate instanceof BrowserStackShutdownError
         || candidate instanceof TargetTeardownError
         || candidate instanceof BrowserStackTunnelTimeoutError

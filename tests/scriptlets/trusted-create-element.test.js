@@ -1,5 +1,5 @@
 /* eslint-disable no-underscore-dangle, no-console */
-import { runScriptlet, clearGlobalProps } from '../helpers';
+import { runScriptlet, clearGlobalProps, getAttributeNames } from '../helpers';
 
 const { test, module } = QUnit;
 const name = 'trusted-create-element';
@@ -164,7 +164,7 @@ test('setting single attribute', (assert) => {
     assert.strictEqual(child.textContent, '', 'Text content is set correctly');
 
     assert.strictEqual(child.getAttribute(attributeName), attributeValue, 'Attribute is set correctly');
-    assert.strictEqual(child.getAttributeNames().length, 1, 'Specified amount of attributes were set');
+    assert.strictEqual(getAttributeNames(child).length, 1, 'Specified amount of attributes were set');
 
     assert.strictEqual(window.hit, 'FIRED', 'hit fired');
 });
@@ -197,7 +197,7 @@ test('multiple attributes with space in value', (assert) => {
     assert.strictEqual(child.getAttribute(attributeName1), attributeValue1, 'Attribute 1 is set correctly');
     assert.strictEqual(child.getAttribute(attributeName2), attributeValue2, 'Attribute 2 is set correctly');
     assert.strictEqual(child.getAttribute(attributeName3), attributeValue3, 'Attribute 3 is set correctly');
-    assert.strictEqual(child.getAttributeNames().length, 3, 'Specified amount of attributes were set');
+    assert.strictEqual(getAttributeNames(child).length, 3, 'Specified amount of attributes were set');
 
     assert.strictEqual(window.hit, 'FIRED', 'hit fired');
 });
@@ -229,7 +229,7 @@ test('multiple attributes + attribute with no value', (assert) => {
     assert.strictEqual(child.getAttribute(attributeName1), attributeValue1, 'Attribute 1 is set correctly');
     assert.strictEqual(child.getAttribute(attributeName2), attributeValue2, 'Attribute 2 is set correctly');
     assert.strictEqual(child.getAttribute(attributeWithoutValue), '', 'Attribute 3 is set correctly');
-    assert.strictEqual(child.getAttributeNames().length, 3, 'Specified amount of attributes were set');
+    assert.strictEqual(getAttributeNames(child).length, 3, 'Specified amount of attributes were set');
 
     assert.strictEqual(window.hit, 'FIRED', 'hit fired');
 });

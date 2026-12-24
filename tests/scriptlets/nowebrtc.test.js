@@ -1,6 +1,6 @@
 /* eslint-disable no-underscore-dangle */
 
-import { runScriptlet, clearGlobalProps } from '../helpers';
+import { runScriptlet, clearGlobalProps, skipTest } from '../helpers';
 
 const { test, module } = QUnit;
 const name = 'nowebrtc';
@@ -31,9 +31,7 @@ const testPeerConfig = {
 const isSupported = typeof window.RTCPeerConnection !== 'undefined';
 
 if (!isSupported) {
-    test('unsupported', (assert) => {
-        assert.ok(true, 'Browser does not support it');
-    });
+    skipTest(name, 'unsupported', 'RTCPeerConnection is not supported');
 } else {
     test('Checking if alias name works', (assert) => {
         const adgParams = {

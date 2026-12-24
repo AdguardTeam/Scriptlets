@@ -11,12 +11,18 @@ import {
 import { STATUS, getReportFileName } from './constants';
 import {
     type BrowserStackCredentials,
+    type BrowserStackTarget,
     type PageResult,
     type ReporterModule,
     type ReporterResult,
     type ReporterTest,
     type RunReport,
+    type RunSummary,
+    type Status,
+    type StatusSummary,
     type TargetReport,
+    type TargetSummary,
+    type TestSummary,
 } from './types';
 
 /**
@@ -42,7 +48,7 @@ const normalizeErrors = (value: unknown, label: string): unknown[] => {
         return [];
     }
     if (!Array.isArray(value)) {
-        throw new Error(`Malformed reporter result: ${label} errors must be an array`);
+        throw new Error(`${label} errors must be an array`);
     }
     return [...value];
 };
@@ -57,7 +63,7 @@ const normalizeErrors = (value: unknown, label: string): unknown[] => {
  */
 const normalizeModule = (raw: unknown, index: number): ReporterModule => {
     if (!isRecord(raw)) {
-        throw new Error(`Malformed reporter result: module at index ${index} must be an object`);
+        throw new Error(`module at index ${index} must be an object`);
     }
     const {
         name,
@@ -66,10 +72,10 @@ const normalizeModule = (raw: unknown, index: number): ReporterModule => {
         errors,
     } = raw;
     if (typeof name !== 'string' || typeof status !== 'string') {
-        throw new Error(`Malformed reporter result: module at index ${index} needs name and status`);
+        throw new Error(`module at index ${index} needs name and status`);
     }
     if (runtime !== undefined && runtime !== null && typeof runtime !== 'number') {
-        throw new Error(`Malformed reporter result: module "${name}" runtime must be a number or null`);
+        throw new Error(`module "${name}" runtime must be a number or null`);
     }
     return {
         name,
@@ -89,81 +95,325 @@ const normalizeModule = (raw: unknown, index: number): ReporterModule => {
  */
 const normalizeTest = (raw: unknown, key: string): ReporterTest => {
     if (!isRecord(raw)) {
-        throw new Error(`Malformed reporter result: test "${key}" must be an object`);
+        throw new Error(`test "${key}" must be an object`);
     }
     const {
         name,
+        fullName,
         status,
         runtime,
         errors,
+        skipReason,
     } = raw;
     if (typeof name !== 'string' || typeof status !== 'string') {
-        throw new Error(`Malformed reporter result: test "${key}" needs name and status`);
+        throw new Error(`test "${key}" needs name and status`);
+    }
+    if (
+        !Array.isArray(fullName)
+        || fullName.length === 0
+        || !fullName.every((part) => typeof part === 'string')
+    ) {
+        throw new Error(`test "${name}" fullName must be a non-empty array of strings`);
+    }
+    if (skipReason !== undefined && skipReason !== null && typeof skipReason !== 'string') {
+        throw new Error(`test "${name}" skipReason must be a string or null`);
     }
     if (runtime !== undefined && runtime !== null && typeof runtime !== 'number') {
-        throw new Error(`Malformed reporter result: test "${name}" runtime must be a number or null`);
+        throw new Error(`test "${name}" runtime must be a number or null`);
     }
     return {
         name,
+        fullName: [...fullName],
         status,
         runtime: typeof runtime === 'number' ? runtime : null,
         errors: normalizeErrors(errors, `test "${name}"`),
+        skipReason: typeof skipReason === 'string' ? skipReason : null,
     };
 };
+
+/**
+ * Counts test results by status.
+ *
+ * @param tests Normalized test results.
+ * @returns Test summary.
+ */
+const summarizeTests = (tests: readonly ReporterTest[]): TestSummary => {
+    const summary: TestSummary = {
+        passed: 0,
+        failed: 0,
+        skipped: 0,
+    };
+    tests.forEach((test) => {
+        if (test.status === STATUS.PASSED) {
+            summary.passed += 1;
+        } else if (test.status === STATUS.SKIPPED) {
+            summary.skipped += 1;
+        } else {
+            summary.failed += 1;
+        }
+    });
+    return summary;
+};
+
+/**
+ * Counts statuses in a list.
+ *
+ * @param statuses Statuses to count.
+ * @returns Status summary.
+ */
+const summarizeStatuses = (statuses: readonly Status[]): StatusSummary => {
+    const summary: StatusSummary = {
+        passed: 0,
+        failed: 0,
+        skipped: 0,
+        infra: 0,
+        timeout: 0,
+        notRun: 0,
+    };
+    statuses.forEach((status) => {
+        switch (status) {
+            case STATUS.PASSED:
+                summary.passed += 1;
+                break;
+            case STATUS.FAILED:
+                summary.failed += 1;
+                break;
+            case STATUS.SKIPPED:
+                summary.skipped += 1;
+                break;
+            case STATUS.INFRA:
+                summary.infra += 1;
+                break;
+            case STATUS.TIMEOUT:
+                summary.timeout += 1;
+                break;
+            case STATUS.NOT_RUN:
+                summary.notRun += 1;
+                break;
+            default:
+                break;
+        }
+    });
+    return summary;
+};
+
+/**
+ * Creates a not-run page result for a test file.
+ *
+ * @param fileName Test page file name.
+ * @returns Not-run page result.
+ */
+export const createNotRunPage = (fileName: string): PageResult => ({
+    fileName,
+    status: STATUS.NOT_RUN,
+    modules: [],
+    tests: {},
+    summary: {
+        passed: 0,
+        failed: 0,
+        skipped: 0,
+    },
+    skipReason: null,
+    error: null,
+});
 
 /**
  * Aggregates all modules and tests of a page into a fail-closed result.
  *
  * @param fileName Test page file name.
  * @param reporter Raw js-reporters result.
- * @returns Page result; any non-passed module or test fails the page.
- * @throws When reporter data is missing, empty, or malformed.
+ * @returns Page result; malformed reporter data yields a failed page.
  */
 export const aggregatePageResult = (
     fileName: string,
     reporter: ReporterResult,
 ): PageResult => {
-    if (!isRecord(reporter)) {
-        throw new Error(`Malformed reporter result for ${fileName}: expected an object`);
-    }
-    const {
-        moduleEnds,
-        testEnds,
-    } = reporter as unknown as Record<string, unknown>;
-    if (!Array.isArray(moduleEnds) || moduleEnds.length === 0) {
-        throw new Error(`Malformed reporter result for ${fileName}: moduleEnds must be a non-empty array`);
-    }
-    if (!isRecord(testEnds) || Object.keys(testEnds).length === 0) {
-        throw new Error(`Malformed reporter result for ${fileName}: testEnds must be a non-empty object`);
-    }
-    const modules = moduleEnds.map((entry, index) => normalizeModule(entry, index));
-    const tests: Record<string, ReporterTest> = {};
-    Object.entries(testEnds).forEach(([key, entry]) => {
-        tests[key] = normalizeTest(entry, key);
-    });
+    try {
+        if (!isRecord(reporter)) {
+            throw new Error('expected an object');
+        }
+        const {
+            moduleEnds,
+            testEnds,
+        } = reporter as unknown as Record<string, unknown>;
+        if (!Array.isArray(moduleEnds) || moduleEnds.length === 0) {
+            throw new Error('moduleEnds must be a non-empty array');
+        }
+        if (!isRecord(testEnds) || Object.keys(testEnds).length === 0) {
+            throw new Error('testEnds must be a non-empty object');
+        }
+        const modules = moduleEnds.map((entry, index) => normalizeModule(entry, index));
+        const tests: Record<string, ReporterTest> = {};
+        Object.entries(testEnds).forEach(([key, entry]) => {
+            tests[key] = normalizeTest(entry, key);
+        });
 
-    const failures: string[] = [];
-    modules.forEach((module) => {
-        if (module.status !== STATUS.PASSED) {
-            failures.push(`module "${module.name}" (${module.status})`);
+        const failures: string[] = [];
+        modules.forEach((module) => {
+            if (module.status !== STATUS.PASSED && module.status !== STATUS.SKIPPED) {
+                failures.push(`module "${module.name}" (${module.status})`);
+            }
+        });
+        const testValues = Object.values(tests);
+        testValues.forEach((test) => {
+            if (test.status !== STATUS.PASSED && test.status !== STATUS.SKIPPED) {
+                failures.push(`test "${test.name}" (${test.status})`);
+            }
+        });
+
+        const hasSkipped = modules.some((module) => module.status === STATUS.SKIPPED)
+            || testValues.some((test) => test.status === STATUS.SKIPPED);
+        let status: Status = STATUS.PASSED;
+        if (failures.length > 0) {
+            status = STATUS.FAILED;
+        } else if (hasSkipped) {
+            status = STATUS.SKIPPED;
+        }
+
+        const skipReasons: string[] = [];
+        testValues.forEach((test) => {
+            if (
+                test.status === STATUS.SKIPPED
+                && test.skipReason
+                && !skipReasons.includes(test.skipReason)
+            ) {
+                skipReasons.push(test.skipReason);
+            }
+        });
+
+        return {
+            fileName,
+            status,
+            modules,
+            tests,
+            summary: summarizeTests(testValues),
+            skipReason: skipReasons.length > 0 ? skipReasons.join('; ') : null,
+            error: failures.length === 0
+                ? null
+                : `Page ${fileName} failed: ${failures.join(', ')}`,
+        };
+    } catch (caught) {
+        const detail = caught instanceof Error ? caught.message : String(caught);
+        return {
+            fileName,
+            status: STATUS.FAILED,
+            modules: [],
+            tests: {},
+            summary: {
+                passed: 0,
+                failed: 0,
+                skipped: 0,
+            },
+            skipReason: null,
+            error: `Malformed reporter result for ${fileName}: ${detail}`,
+        };
+    }
+};
+
+const STATUS_SEVERITY: Record<Status, number> = {
+    [STATUS.PASSED]: 0,
+    [STATUS.SKIPPED]: 1,
+    [STATUS.FAILED]: 2,
+    [STATUS.TIMEOUT]: 3,
+    [STATUS.INFRA]: 4,
+    [STATUS.NOT_RUN]: 5,
+};
+
+/**
+ * Folds page statuses by severity.
+ *
+ * @param pages Page results.
+ * @returns Worst page status, or passed for an empty list.
+ */
+export const foldPageStatuses = (pages: readonly PageResult[]): Status => {
+    let result: Status = STATUS.PASSED;
+    pages.forEach((page) => {
+        if (STATUS_SEVERITY[page.status] > STATUS_SEVERITY[result]) {
+            result = page.status;
         }
     });
-    Object.values(tests).forEach((test) => {
-        if (test.status !== STATUS.PASSED) {
-            failures.push(`test "${test.name}" (${test.status})`);
-        }
-    });
+    return result;
+};
 
-    const status = failures.length === 0 ? STATUS.PASSED : STATUS.FAILED;
-    return {
-        fileName,
-        status,
-        modules,
-        tests,
-        error: failures.length === 0
-            ? null
-            : `Page ${fileName} failed: ${failures.join(', ')}`,
+/**
+ * Builds the summary of pages and tests for one target.
+ *
+ * @param pages Page results.
+ * @returns Target summary.
+ */
+export const buildTargetSummary = (pages: readonly PageResult[]): TargetSummary => {
+    const tests: TestSummary = {
+        passed: 0,
+        failed: 0,
+        skipped: 0,
     };
+    pages.forEach((page) => {
+        tests.passed += page.summary.passed;
+        tests.failed += page.summary.failed;
+        tests.skipped += page.summary.skipped;
+    });
+    return {
+        pages: summarizeStatuses(pages.map((page) => page.status)),
+        tests,
+    };
+};
+
+/**
+ * Builds the summary of targets, pages and tests for a complete run.
+ *
+ * @param targets Target reports.
+ * @returns Run summary.
+ */
+export const buildRunSummary = (targets: readonly TargetReport[]): RunSummary => {
+    const pageStatuses: Status[] = [];
+    const tests: TestSummary = {
+        passed: 0,
+        failed: 0,
+        skipped: 0,
+    };
+    targets.forEach((target) => {
+        target.pages.forEach((page) => {
+            pageStatuses.push(page.status);
+        });
+        tests.passed += target.summary.tests.passed;
+        tests.failed += target.summary.tests.failed;
+        tests.skipped += target.summary.tests.skipped;
+    });
+    return {
+        targets: summarizeStatuses(targets.map((target) => target.status)),
+        pages: summarizeStatuses(pageStatuses),
+        tests,
+    };
+};
+
+/**
+ * Builds the target error for a target status.
+ *
+ * @param target BrowserStack target.
+ * @param status Target status.
+ * @param pages Page results.
+ * @param causeMessage Original attempt error message.
+ * @returns Target error, or null for passed and skipped targets.
+ */
+export const getTargetError = (
+    target: BrowserStackTarget,
+    status: Status,
+    pages: readonly PageResult[],
+    causeMessage: string | null = null,
+): string | null => {
+    if (status === STATUS.PASSED || status === STATUS.SKIPPED) {
+        return null;
+    }
+    if (causeMessage) {
+        return causeMessage;
+    }
+    const details = pages
+        .filter((page) => page.status !== STATUS.PASSED && page.status !== STATUS.SKIPPED)
+        .map((page) => `${page.fileName} (${page.status}: ${page.error ?? 'no error'})`)
+        .join('; ');
+    return details
+        ? `Target ${target.id} ${status}: ${details}`
+        : `Target ${target.id} ${status}`;
 };
 
 /**
@@ -364,29 +614,35 @@ export const writeRunReport = async (
 };
 
 /**
- * Asserts that every target and every page of a run passed.
+ * Asserts that every target and every page of a run passed or was skipped.
  *
  * @param report Run report.
- * @throws When any target or page failed, or a passed target has an error.
+ * @throws When any target or page has a disallowed status or an error.
  */
 export const assertRunPassed = (report: RunReport): void => {
     if (report.targets.length === 0) {
         throw new Error('BrowserStack run failed: no targets were executed');
     }
     const failures: string[] = [];
-    if (report.error) {
+    if (report.error !== undefined && report.error !== null) {
         failures.push(`run error: ${report.error}`);
     }
+    const isAcceptedStatus = (status: Status): boolean => (
+        status === STATUS.PASSED || status === STATUS.SKIPPED
+    );
     report.targets.forEach((target) => {
-        if (target.status !== STATUS.PASSED) {
+        if (!isAcceptedStatus(target.status)) {
             failures.push(`target ${target.target.id} is ${target.status}`);
         }
-        if (target.error) {
+        if (target.error !== null) {
             failures.push(`target ${target.target.id} has an error`);
         }
         target.pages.forEach((page) => {
-            if (page.status !== STATUS.PASSED) {
+            if (!isAcceptedStatus(page.status)) {
                 failures.push(`target ${target.target.id} page ${page.fileName} is ${page.status}`);
+            }
+            if (page.error !== null) {
+                failures.push(`target ${target.target.id} page ${page.fileName} has an error`);
             }
         });
     });

@@ -9,6 +9,7 @@ import {
     countLogsAfterDomChange,
     getSyncLogs,
     getLogs,
+    getAttributeNames,
     sleep,
 } from '../helpers';
 
@@ -2776,7 +2777,7 @@ test('rules cooperate on HTML and SVG links without global state or metadata att
         link.classList.add('ag-test-element-state');
         link.setAttribute('data-href', redirect);
     });
-    const attributesBefore = links.map((link) => link.getAttributeNames());
+    const attributesBefore = links.map((link) => getAttributeNames(link));
     const keysBefore = links.map((link) => Object.keys(link));
     const mutations = [];
     const observer = new MutationObserver((records) => mutations.push(...records));
@@ -2788,7 +2789,7 @@ test('rules cooperate on HTML and SVG links without global state or metadata att
 
         links.forEach((link, i) => {
             assert.strictEqual(link.getAttribute('href'), finalHref, `${link.namespaceURI}: rules cooperate`);
-            assert.deepEqual(link.getAttributeNames(), attributesBefore[i], 'no metadata attributes are added');
+            assert.deepEqual(getAttributeNames(link), attributesBefore[i], 'no metadata attributes are added');
             assert.deepEqual(Object.keys(link), keysBefore[i], 'no enumerable string properties are added');
             assert.ok(
                 Object.getOwnPropertySymbols(link).every(

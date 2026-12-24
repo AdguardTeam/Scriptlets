@@ -9,6 +9,7 @@ import {
     useThrowingErrorConstructor,
     useUnreadableStackTrace,
     sleep,
+    skipTest,
 } from '../helpers';
 
 const { test, module } = QUnit;
@@ -1588,7 +1589,5 @@ if (isSupported) {
         assert.ok(Array.isArray(xhr.response.nested), 'Other content is kept');
     });
 } else {
-    test('unsupported', (assert) => {
-        assert.ok(true, 'Browser does not support it');
-    });
+    skipTest(name, 'unsupported', 'Proxy is not supported');
 }

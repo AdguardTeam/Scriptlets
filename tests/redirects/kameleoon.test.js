@@ -8,10 +8,13 @@ import {
     sleep,
     stubReadyState,
     trackPageWatchers,
+    testIf,
 } from '../helpers';
 
 const { test, module } = QUnit;
 const name = 'kameleoon';
+const attachShadowSkipReason = 'Element.prototype.attachShadow is not supported';
+const hasAttachShadow = typeof Element.prototype.attachShadow === 'function';
 
 const CONTAINER_ID = 'kameleoon-test';
 const STYLE_ID = 'kameleoonLoadingStyleSheet';
@@ -779,7 +782,8 @@ test('Core.runWhenElementPresent() reacts to attribute changes', async (assert) 
     assert.deepEqual(callsAfter, [[withClass], [withAttribute]], 'called once a class or an attribute matches');
 });
 
-test('Core.runWhenShadowRootElementPresent()', async (assert) => {
+// eslint-disable-next-line max-len
+testIf(hasAttachShadow, name, 'Core.runWhenShadowRootElementPresent()', attachShadowSkipReason, async (assert) => {
     runRedirect();
     const { Core } = window.Kameleoon.API;
     const host = addToContainer('<div class="shadow-host"></div>');
@@ -813,7 +817,8 @@ test('Core.runWhenShadowRootElementPresent()', async (assert) => {
     assert.deepEqual(later, [1, 1], 'dynamic: elements added later in the shadow root are polled');
 });
 
-test('Selectors with :eq() and :contains() are handled as by the engine', async (assert) => {
+// eslint-disable-next-line max-len
+testIf(hasAttachShadow, name, 'Selectors with :eq() and :contains() are handled as by the engine', attachShadowSkipReason, async (assert) => {
     runRedirect();
     const { Core, Utils } = window.Kameleoon.API;
     addToContainer('<span>first</span><span>second</span><span>third</span>');
@@ -1071,7 +1076,8 @@ test('Data.retrieveDataFromRemoteSource() returns as the engine when its request
     assert.strictEqual(Data.retrieveDataFromRemoteSource([], failing), undefined, 'error is caught at once');
 });
 
-test('Core.runWhen*() do not watch for an invalid selector or a callback which is not a function', async (assert) => {
+// eslint-disable-next-line max-len
+testIf(hasAttachShadow, name, 'Core.runWhen*() do not watch for an invalid selector or a callback which is not a function', attachShadowSkipReason, async (assert) => {
     runRedirect();
     const { Core } = window.Kameleoon.API;
     const NativeObserver = window.MutationObserver;

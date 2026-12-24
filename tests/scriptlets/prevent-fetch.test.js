@@ -1,5 +1,5 @@
 /* eslint-disable no-underscore-dangle, no-console */
-import { runScriptlet, clearGlobalProps } from '../helpers';
+import { runScriptlet, clearGlobalProps, skipTest } from '../helpers';
 import { isEmptyObject } from '../../src/helpers/object-utils';
 
 const { test, module } = QUnit;
@@ -29,9 +29,7 @@ const isSupported = typeof fetch !== 'undefined' && typeof Proxy !== 'undefined'
 
 // TODO: add testcases with POST requests
 if (!isSupported) {
-    test('unsupported', (assert) => {
-        assert.ok(true, 'Browser does not support it');
-    });
+    skipTest(name, 'unsupported', 'fetch, Proxy or Response is not supported');
 } else {
     test('Checking if alias name works', (assert) => {
         const adgParams = {

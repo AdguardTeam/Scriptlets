@@ -38,9 +38,49 @@ export interface ReporterModule {
  */
 export interface ReporterTest {
     name: string;
+    fullName: string[];
     status: string;
     runtime: number | null;
     errors: unknown[];
+    skipReason: string | null;
+}
+
+/**
+ * Counts of test results by status.
+ */
+export interface TestSummary {
+    passed: number;
+    failed: number;
+    skipped: number;
+}
+
+/**
+ * Counts of page or target results by status.
+ */
+export interface StatusSummary {
+    passed: number;
+    failed: number;
+    skipped: number;
+    infra: number;
+    timeout: number;
+    notRun: number;
+}
+
+/**
+ * Summary of pages and tests of one target.
+ */
+export interface TargetSummary {
+    pages: StatusSummary;
+    tests: TestSummary;
+}
+
+/**
+ * Summary of targets, pages and tests of a complete run.
+ */
+export interface RunSummary {
+    targets: StatusSummary;
+    pages: StatusSummary;
+    tests: TestSummary;
 }
 
 /**
@@ -59,6 +99,8 @@ export interface PageResult {
     status: Status;
     modules: ReporterModule[];
     tests: Record<string, ReporterTest>;
+    summary: TestSummary;
+    skipReason: string | null;
     error: string | null;
 }
 
@@ -73,6 +115,7 @@ export interface TargetReport {
     attempts: number;
     durationMs: number;
     pages: PageResult[];
+    summary: TargetSummary;
     error: string | null;
 }
 
@@ -85,6 +128,7 @@ export interface RunReport {
     pageCount: number;
     concurrency: number;
     targets: TargetReport[];
+    summary: RunSummary;
     /**
      * Run-level error which happened outside target results, e.g. cleanup or
      * timeout calculation. Missing or null when the run had no such error.

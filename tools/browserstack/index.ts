@@ -30,6 +30,7 @@ import {
 } from './resources';
 import {
     assertRunPassed,
+    buildRunSummary,
     type FullTimeouts,
     formatRunReport,
     formatTargetReport,
@@ -358,6 +359,7 @@ export const executeRun = async (options: RunOptions): Promise<RunReport | null>
                 pageCount: files.length,
                 concurrency,
                 targets: results,
+                summary: buildRunSummary(results),
             };
             report = phaseReport;
             console.log(formatRunReport(phaseReport, credentials));
@@ -405,12 +407,16 @@ export const executeRun = async (options: RunOptions): Promise<RunReport | null>
             const message = getErrorMessage(caught);
             const reportMode: RunMode = mode === RUN_MODE.FULL ? RUN_MODE.FULL : RUN_MODE.SMOKE;
             const reportFiles = reportMode === RUN_MODE.SMOKE ? smokeFiles : allFiles;
+            const failedTargets = targets.map(
+                (target) => createFailedTargetReport(target, message, reportFiles),
+            );
             report = {
                 mode: reportMode,
                 durationMs: Date.now() - runStartedAt,
                 pageCount: reportFiles.length,
                 concurrency,
-                targets: targets.map((target) => createFailedTargetReport(target, message)),
+                targets: failedTargets,
+                summary: buildRunSummary(failedTargets),
                 error: message,
             };
             try {

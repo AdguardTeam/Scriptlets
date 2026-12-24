@@ -1,5 +1,5 @@
 /* eslint-disable no-underscore-dangle, no-console */
-import { runScriptlet, clearGlobalProps } from '../helpers';
+import { runScriptlet, clearGlobalProps, skipTest } from '../helpers';
 
 const { test, module } = QUnit;
 const name = 'prevent-navigation';
@@ -22,9 +22,7 @@ module(name, { beforeEach, afterEach });
 const isSupported = typeof navigation !== 'undefined';
 
 if (!isSupported) {
-    test('unsupported', (assert) => {
-        assert.ok(true, 'Browser does not support it');
-    });
+    skipTest(name, 'unsupported', 'navigation is not supported');
 } else {
     test('Prevent website reload', (assert) => {
         assert.expect(1);

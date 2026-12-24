@@ -29,16 +29,54 @@ describe('BrowserStack helpers', () => {
         expect(getErrorMessage(impossible)).toBe('Unknown error');
     });
 
-    it('creates a failed target report for a run stopped before its phases', () => {
+    it('creates a failed target report with not-run pages for the test files', () => {
         const target = BROWSERSTACK_TARGETS[0];
-        expect(createFailedTargetReport(target, 'startup failed')).toEqual({
+        expect(createFailedTargetReport(
             target,
-            status: STATUS.FAILED,
+            'startup failed',
+            ['helpers-noop.html', 'a.html'],
+        )).toEqual({
+            target,
+            status: STATUS.NOT_RUN,
             sessionIds: [],
             actualBrowserVersion: null,
             attempts: 0,
             durationMs: 0,
-            pages: [],
+            pages: [
+                {
+                    fileName: 'helpers-noop.html',
+                    status: STATUS.NOT_RUN,
+                    modules: [],
+                    tests: {},
+                    summary: { passed: 0, failed: 0, skipped: 0 },
+                    skipReason: null,
+                    error: null,
+                },
+                {
+                    fileName: 'a.html',
+                    status: STATUS.NOT_RUN,
+                    modules: [],
+                    tests: {},
+                    summary: { passed: 0, failed: 0, skipped: 0 },
+                    skipReason: null,
+                    error: null,
+                },
+            ],
+            summary: {
+                pages: {
+                    passed: 0,
+                    failed: 0,
+                    skipped: 0,
+                    infra: 0,
+                    timeout: 0,
+                    notRun: 2,
+                },
+                tests: {
+                    passed: 0,
+                    failed: 0,
+                    skipped: 0,
+                },
+            },
             error: 'startup failed',
         });
     });

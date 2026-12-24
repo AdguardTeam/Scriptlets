@@ -9,6 +9,7 @@ import {
     makeUnrelatedDomChange,
     countLogsAfterDomChange,
     checkErrorForOneElement,
+    skipTest,
 } from '../helpers';
 
 const { test, module } = QUnit;
@@ -126,9 +127,7 @@ const checkHiddenAgainAfterPageShows = async (assert, showElement) => {
 const isSupported = typeof Element.prototype.attachShadow !== 'undefined';
 
 if (!isSupported) {
-    test('unsupported', (assert) => {
-        assert.ok(true, 'Browser does not support it');
-    });
+    skipTest(name, 'unsupported', 'Element.prototype.attachShadow is not supported');
 } else {
     test('simple check', (assert) => {
         const testHost = document.createElement('div');

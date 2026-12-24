@@ -9,12 +9,25 @@ interface CiJob {
         'cancel-in-progress'?: boolean;
         queue?: string;
     };
-    steps?: Array<{ run?: string }>;
+    steps?: Array<{ name?: string; run?: string }>;
 }
 
 interface CiWorkflow {
     jobs?: Record<string, CiJob>;
 }
+
+const readWorkflow = (): CiWorkflow => yaml.safeLoad(
+    fs.readFileSync(path.resolve('.github/workflows/ci.yml'), 'utf8'),
+) as unknown as CiWorkflow;
+
+const getStepRun = (jobName: string, stepName: string): string => {
+    const workflow = readWorkflow();
+    const job = workflow.jobs?.[jobName];
+    const step = (job?.steps ?? []).find((item) => item.name === stepName);
+    expect(step, `${jobName} step ${stepName}`).toBeDefined();
+    expect(typeof step?.run).toBe('string');
+    return step?.run ?? '';
+};
 
 const readDockerfileStages = (): Map<string, string> => {
     const content = fs.readFileSync(path.resolve('Dockerfile'), 'utf8');
@@ -69,10 +82,40 @@ describe('CI Docker infrastructure', () => {
         expect(base.indexOf('apt-get update')).toBeLessThan(base.indexOf('COPY . /scriptlets'));
     });
 
+    it('accepts passed and skipped targets and pages in the full report check', () => {
+        const run = getStepRun('browserstack', 'Verify BrowserStack full report');
+        const allowedCondition = '((.status == "passed") or (.status == "skipped"))';
+        const allowedOccurrences = run.split(allowedCondition).length - 1;
+        expect(allowedOccurrences).toBe(2);
+        const withoutAllowed = run.split(allowedCondition).join('');
+        expect(withoutAllowed).not.toContain('(.status == "passed")');
+
+        expect(run).toContain('(.mode == "full")');
+        expect(run).toContain('(.error == null)');
+        expect(run).toContain('((.pages | length) == $run.pageCount)');
+        expect(run).toContain('(.actualBrowserVersion != null)');
+        expect(run).toContain('(.durationMs > 0)');
+        expect(run).toContain('((.sessionIds | length) > 0)');
+
+        const diagnosticStart = run.indexOf('jq -r');
+        expect(diagnosticStart).toBeGreaterThan(-1);
+        const diagnostic = run.slice(diagnosticStart);
+        const problemCondition = '(.status != "passed" and .status != "skipped") or .error != null';
+        expect(diagnostic).toContain('.error != null');
+        expect(diagnostic).toContain(problemCondition);
+        expect(diagnostic).not.toContain('.status != "passed" or .error != null');
+    });
+
+    it('keeps the smoke report check unchanged', () => {
+        const run = getStepRun('browserstack-smoke', 'Verify BrowserStack smoke report');
+        expect(run).toContain('.mode == "smoke"');
+        expect(run).toContain('(.status == "passed")');
+        expect(run).toContain('(.pages[0].status == "passed")');
+        expect(run).not.toContain('"skipped"');
+    });
+
     it('serializes all Docker-building CI jobs in one concurrency group', () => {
-        const workflow = yaml.safeLoad(
-            fs.readFileSync(path.resolve('.github/workflows/ci.yml'), 'utf8'),
-        ) as unknown as CiWorkflow;
+        const workflow = readWorkflow();
         const jobs = workflow.jobs ?? {};
         const dockerJobs = Object.entries(jobs).filter(([, job]) => (
             (job.steps ?? []).some((step) => (

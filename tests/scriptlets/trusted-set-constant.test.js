@@ -1,5 +1,5 @@
 /* eslint-disable no-underscore-dangle, no-console */
-import { clearGlobalProps } from '../helpers';
+import { clearGlobalProps, skipTest } from '../helpers';
 import { nativeIsNaN } from '../../src/helpers';
 
 const { test, module } = QUnit;
@@ -38,9 +38,7 @@ const addSetPropTag = (property, value) => {
 const isSupported = (() => typeof document.body.append !== 'undefined')();
 
 if (!isSupported) {
-    test('unsupported', (assert) => {
-        assert.ok(true, 'Browser does not support it');
-    });
+    skipTest(name, 'unsupported', 'document.body.append is not supported');
 } else {
     test('Infer and set values correctly', (assert) => {
         // setting constant to true

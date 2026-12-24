@@ -1,5 +1,5 @@
 /* eslint-disable no-underscore-dangle, no-console */
-import { runScriptlet, clearGlobalProps } from '../helpers';
+import { runScriptlet, clearGlobalProps, skipTest } from '../helpers';
 import { logMessage } from '../../src/helpers';
 
 const { test, module } = QUnit;
@@ -1317,7 +1317,5 @@ if (isSupported) {
         xhr.send();
     });
 } else {
-    test('unsupported', (assert) => {
-        assert.ok(true, 'Browser does not support it');
-    });
+    skipTest(name, 'unsupported', 'Proxy is not supported');
 }

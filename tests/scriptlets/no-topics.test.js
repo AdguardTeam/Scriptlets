@@ -29,7 +29,7 @@ module(name, { beforeEach, afterEach });
 
 test('no-topics - works', async (assert) => {
     Document.prototype[TOPICS_PROPERTY_NAME] = () => ['value1', 'value2'];
-    const mockedDocument = new Document();
+    const mockedDocument = document.implementation.createHTMLDocument();
 
     const done = assert.async();
     runScriptlet(name);

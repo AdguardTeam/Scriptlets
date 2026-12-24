@@ -115,38 +115,77 @@ const makeTempDir = (): string => {
     return dir;
 };
 
+const makeTestSummary = (
+    status: Status,
+): { passed: number; failed: number; skipped: number } => ({
+    passed: status === STATUS.PASSED ? 1 : 0,
+    failed: status === STATUS.FAILED ? 1 : 0,
+    skipped: status === STATUS.SKIPPED ? 1 : 0,
+});
+
+const makePageStatusSummary = (
+    status: Status,
+): {
+    passed: number;
+    failed: number;
+    skipped: number;
+    infra: number;
+    timeout: number;
+    notRun: number;
+} => ({
+    passed: status === STATUS.PASSED ? 1 : 0,
+    failed: status === STATUS.FAILED ? 1 : 0,
+    skipped: status === STATUS.SKIPPED ? 1 : 0,
+    infra: status === STATUS.INFRA ? 1 : 0,
+    timeout: status === STATUS.TIMEOUT ? 1 : 0,
+    notRun: status === STATUS.NOT_RUN ? 1 : 0,
+});
+
 const makeTargetReport = (
     target: typeof BROWSERSTACK_TARGETS[number],
     status: Status,
     fileName: string,
-): TargetReport => ({
-    target,
-    status,
-    sessionIds: [`session-${target.id}`],
-    actualBrowserVersion: target.browserVersion === 'latest' ? '131.0' : `${target.browserVersion}.0`,
-    attempts: 1,
-    durationMs: 100,
-    pages: [{
-        fileName,
+): TargetReport => {
+    const testsSummary = makeTestSummary(status);
+    const allowedStatus = status === STATUS.PASSED || status === STATUS.SKIPPED;
+    const skipReason = status === STATUS.SKIPPED ? 'QUnit test skipped' : null;
+    return {
+        target,
         status,
-        modules: [{
-            name: 'module',
+        sessionIds: [`session-${target.id}`],
+        actualBrowserVersion: target.browserVersion === 'latest' ? '131.0' : `${target.browserVersion}.0`,
+        attempts: 1,
+        durationMs: 100,
+        pages: [{
+            fileName,
             status,
-            runtime: 1,
-            errors: [],
-        }],
-        tests: {
-            test: {
-                name: 'test',
+            modules: [{
+                name: 'module',
                 status,
                 runtime: 1,
                 errors: [],
+            }],
+            tests: {
+                test: {
+                    name: 'test',
+                    fullName: ['module', 'test'],
+                    status,
+                    runtime: 1,
+                    errors: [],
+                    skipReason,
+                },
             },
+            summary: testsSummary,
+            skipReason,
+            error: allowedStatus ? null : 'QUnit test failed',
+        }],
+        summary: {
+            pages: makePageStatusSummary(status),
+            tests: testsSummary,
         },
-        error: status === STATUS.PASSED ? null : 'QUnit test failed',
-    }],
-    error: status === STATUS.PASSED ? null : 'Target failed',
-});
+        error: allowedStatus ? null : 'Target failed',
+    };
+};
 
 const defaultRunTargets: typeof runTargets = async (
     targets,
@@ -320,14 +359,52 @@ describe('BrowserStack smoke CLI', () => {
         expect(typeof parsed.durationMs).toBe('number');
         expect(parsed.error).toMatch(/server start failed/);
         expect(parsed.targets).toHaveLength(BROWSERSTACK_TARGETS.length);
+        expect(parsed.summary).toEqual({
+            targets: {
+                passed: 0,
+                failed: 0,
+                skipped: 0,
+                infra: 0,
+                timeout: 0,
+                notRun: BROWSERSTACK_TARGETS.length,
+            },
+            pages: {
+                passed: 0,
+                failed: 0,
+                skipped: 0,
+                infra: 0,
+                timeout: 0,
+                notRun: BROWSERSTACK_TARGETS.length,
+            },
+            tests: { passed: 0, failed: 0, skipped: 0 },
+        });
         parsed.targets.forEach((targetReport: TargetReport, index: number) => {
             expect(targetReport.target).toEqual(BROWSERSTACK_TARGETS[index]);
-            expect(targetReport.status).toBe(STATUS.FAILED);
+            expect(targetReport.status).toBe(STATUS.NOT_RUN);
             expect(targetReport.sessionIds).toEqual([]);
             expect(targetReport.actualBrowserVersion).toBeNull();
             expect(targetReport.attempts).toBe(0);
             expect(targetReport.durationMs).toBe(0);
-            expect(targetReport.pages).toEqual([]);
+            expect(targetReport.pages).toEqual([{
+                fileName: SMOKE_TEST_FILE,
+                status: STATUS.NOT_RUN,
+                modules: [],
+                tests: {},
+                summary: { passed: 0, failed: 0, skipped: 0 },
+                skipReason: null,
+                error: null,
+            }]);
+            expect(targetReport.summary).toEqual({
+                pages: {
+                    passed: 0,
+                    failed: 0,
+                    skipped: 0,
+                    infra: 0,
+                    timeout: 0,
+                    notRun: 1,
+                },
+                tests: { passed: 0, failed: 0, skipped: 0 },
+            });
             expect(targetReport.error).toMatch(/server start failed/);
         });
         expect(parsed).not.toHaveProperty('watchdog-minutes');
@@ -364,11 +441,36 @@ describe('BrowserStack smoke CLI', () => {
         expect(parsed.error).toContain('[REDACTED]');
         expect(parsed.targets).toHaveLength(BROWSERSTACK_TARGETS.length);
         parsed.targets.forEach((targetReport: TargetReport) => {
-            expect(targetReport.status).toBe(STATUS.FAILED);
+            expect(targetReport.status).toBe(STATUS.NOT_RUN);
             expect(targetReport.attempts).toBe(0);
-            expect(targetReport.pages).toEqual([]);
+            expect(targetReport.pages).toHaveLength(3);
+            targetReport.pages.forEach((page, index) => {
+                expect(page.fileName).toBe([
+                    'helpers-noop.html',
+                    'a.html',
+                    'b.html',
+                ][index]);
+                expect(page.status).toBe(STATUS.NOT_RUN);
+                expect(page.modules).toEqual([]);
+                expect(page.tests).toEqual({});
+                expect(page.summary).toEqual({ passed: 0, failed: 0, skipped: 0 });
+                expect(page.skipReason).toBeNull();
+                expect(page.error).toBeNull();
+            });
+            expect(targetReport.summary).toEqual({
+                pages: {
+                    passed: 0,
+                    failed: 0,
+                    skipped: 0,
+                    infra: 0,
+                    timeout: 0,
+                    notRun: 3,
+                },
+                tests: { passed: 0, failed: 0, skipped: 0 },
+            });
             expect(targetReport.error).toMatch(/tunnel failed/);
         });
+        expect(parsed.summary.pages.notRun).toBe(BROWSERSTACK_TARGETS.length * 3);
         expect(parsed).not.toHaveProperty('watchdog-minutes');
     });
 
@@ -500,6 +602,82 @@ describe('BrowserStack smoke CLI', () => {
         expect(parsed.targets[parsed.targets.length - 1].status).toBe(STATUS.FAILED);
         expect(parsed).not.toHaveProperty('watchdog-minutes');
         expect(parsed.error).toBeUndefined();
+    });
+
+    it('treats skipped targets and pages as a passing run', async () => {
+        vi.spyOn(console, 'log').mockImplementation(() => undefined);
+        vi.mocked(runTargets).mockImplementation(async (
+            targets,
+            files,
+            _baseUrl,
+            _createDriver,
+            _concurrency,
+            onTargetResult,
+        ) => {
+            const reports = targets.map((target) => makeTargetReport(
+                target,
+                STATUS.SKIPPED,
+                files[0],
+            ));
+            reports.forEach((targetReport) => {
+                onTargetResult(targetReport);
+            });
+            return reports;
+        });
+        const outputDir = makeTempDir();
+
+        const report = await executeRun({
+            mode: RUN_MODE.SMOKE,
+            concurrency: 1,
+            outputDir,
+        });
+
+        expect(report).not.toBeNull();
+        expect(process.exitCode).not.toBe(1);
+        expect(report?.targets).toHaveLength(BROWSERSTACK_TARGETS.length);
+        report?.targets.forEach((targetReport) => {
+            expect(targetReport.status).toBe(STATUS.SKIPPED);
+            expect(targetReport.error).toBeNull();
+            expect(targetReport.pages[0].status).toBe(STATUS.SKIPPED);
+            expect(targetReport.pages[0].error).toBeNull();
+            expect(targetReport.pages[0].skipReason).toBe('QUnit test skipped');
+            expect(targetReport.pages[0].tests.test.skipReason).toBe('QUnit test skipped');
+        });
+        expect(report?.summary).toEqual({
+            targets: {
+                passed: 0,
+                failed: 0,
+                skipped: BROWSERSTACK_TARGETS.length,
+                infra: 0,
+                timeout: 0,
+                notRun: 0,
+            },
+            pages: {
+                passed: 0,
+                failed: 0,
+                skipped: BROWSERSTACK_TARGETS.length,
+                infra: 0,
+                timeout: 0,
+                notRun: 0,
+            },
+            tests: {
+                passed: 0,
+                failed: 0,
+                skipped: BROWSERSTACK_TARGETS.length,
+            },
+        });
+        const reportPath = path.join(outputDir, SMOKE_REPORT_FILE);
+        expect(fs.existsSync(reportPath)).toBe(true);
+        const parsed = JSON.parse(fs.readFileSync(reportPath, 'utf8'));
+        expect(parsed.targets[0].status).toBe(STATUS.SKIPPED);
+        expect(parsed.targets[0].error).toBeNull();
+        expect(parsed.targets[0].pages[0].status).toBe(STATUS.SKIPPED);
+        expect(parsed.targets[0].pages[0].error).toBeNull();
+        expect(parsed.targets[0].pages[0].skipReason).toBe('QUnit test skipped');
+        expect(parsed.targets[0].pages[0].tests.test.skipReason).toBe('QUnit test skipped');
+        expect(parsed.summary.targets.skipped).toBe(BROWSERSTACK_TARGETS.length);
+        expect(parsed.summary.pages.skipped).toBe(BROWSERSTACK_TARGETS.length);
+        expect(parsed.summary.tests.skipped).toBe(BROWSERSTACK_TARGETS.length);
     });
 
     it('records a cleanup error in the report when failures are allowed', async () => {

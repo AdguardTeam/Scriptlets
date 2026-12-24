@@ -990,7 +990,7 @@ test('logs 0', (assert) => {
     assert.expect(2);
     console.log = (message) => {
         assert.ok(message.includes(window.location.hostname), 'should log hostname in console');
-        assert.ok(message.includes('localhost\n0\n'), 'should log parameters in console');
+        assert.ok(message.includes(`${window.location.hostname}\n0\n`), 'should log parameters in console');
         nativeConsole(message);
     };
     runScriptlet('json-prune');
@@ -1001,7 +1001,7 @@ test('logs 10', (assert) => {
     assert.expect(2);
     console.log = (message) => {
         assert.ok(message.includes(window.location.hostname), 'should log hostname in console');
-        assert.ok(message.includes('localhost\n10\n'), 'should log parameters in console');
+        assert.ok(message.includes(`${window.location.hostname}\n10\n`), 'should log parameters in console');
         nativeConsole(message);
     };
     runScriptlet('json-prune');

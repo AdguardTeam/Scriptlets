@@ -10,6 +10,7 @@ import {
     createClickable,
     allowSpoofedClicksReset,
     getSyncLogs,
+    testIf,
 } from '../helpers';
 import { serializeCookie, spoofClickEventsIsTrusted } from '../../src/helpers';
 
@@ -19,12 +20,47 @@ allowSpoofedClicksReset();
 
 const { test, module } = QUnit;
 const name = 'trusted-click-element';
+const listenerModule = `${name} - event listener compatibility`;
+const attachShadowSkipReason = 'Element.prototype.attachShadow is not supported';
+const eventTargetSkipReason = 'EventTarget constructor is not supported';
+const abortSignalSkipReason = 'AbortSignal option of addEventListener is not supported';
 
 const nativeAddEventListener = EventTarget.prototype.addEventListener;
 // Captured before any scriptlet hooks it
 const nativeAttachShadow = Element.prototype.attachShadow;
 const nativeRemoveEventListener = EventTarget.prototype.removeEventListener;
 const spoofedClicksKey = Symbol.for('adg-spoof-click-isTrusted');
+const hasAttachShadow = typeof Element.prototype.attachShadow === 'function';
+const hasEventTargetConstructor = (() => {
+    try {
+        // eslint-disable-next-line no-new
+        new EventTarget();
+        return true;
+    } catch (e) {
+        return false;
+    }
+})();
+const hasAbortSignalOption = (() => {
+    if (typeof AbortController !== 'function') {
+        return false;
+    }
+    const controller = new AbortController();
+    const probeType = `trusted-click-element-abort-probe-${Date.now()}`;
+    let calls = 0;
+    const listener = () => {
+        calls += 1;
+    };
+    try {
+        document.addEventListener(probeType, listener, { signal: controller.signal });
+        controller.abort();
+        document.dispatchEvent(new Event(probeType));
+        return calls === 0;
+    } catch (e) {
+        return false;
+    } finally {
+        document.removeEventListener(probeType, listener);
+    }
+})();
 
 const clearCookie = (cName) => {
     // Without "path=/;" cookie is not removed
@@ -256,7 +292,8 @@ test('Single element clicked, delay is set', (assert) => {
     });
 });
 
-test('Multiple elements clicked - CSS comments do not affect splitting by delimiters', (assert) => {
+// eslint-disable-next-line max-len
+testIf(hasAttachShadow, name, 'Multiple elements clicked - CSS comments do not affect splitting by delimiters', attachShadowSkipReason, (assert) => {
     const CLICK_ORDER = [1, 2];
     // Assert elements for being clicked, hit func execution & click order
     const ASSERTIONS = CLICK_ORDER.length + 2;
@@ -1274,7 +1311,7 @@ test('Test - wait for an element to click', (assert) => {
 });
 
 // https://github.com/AdguardTeam/AdguardFilters/issues/152341
-test('Open shadow dom element clicked', (assert) => {
+testIf(hasAttachShadow, name, 'Open shadow dom element clicked', attachShadowSkipReason, (assert) => {
     const ELEM_COUNT = 1;
     // Check elements for being clicked and hit func execution
     const ASSERTIONS = ELEM_COUNT + 1;
@@ -1299,7 +1336,7 @@ test('Open shadow dom element clicked', (assert) => {
     }, 150);
 });
 
-test('Closed shadow dom element clicked', (assert) => {
+testIf(hasAttachShadow, name, 'Closed shadow dom element clicked', attachShadowSkipReason, (assert) => {
     const ELEM_COUNT = 1;
     // Check elements for being clicked and hit func execution
     const ASSERTIONS = ELEM_COUNT + 1;
@@ -1324,7 +1361,7 @@ test('Closed shadow dom element clicked', (assert) => {
     }, 150);
 });
 
-test('Closed shadow dom element clicked - text', (assert) => {
+testIf(hasAttachShadow, name, 'Closed shadow dom element clicked - text', attachShadowSkipReason, (assert) => {
     const textToMatch = 'Accept cookie';
     const EXTRA_MATCH_STR = `containsText:${textToMatch}`;
 
@@ -1357,7 +1394,8 @@ test('Closed shadow dom element clicked - text', (assert) => {
     }, 150);
 });
 
-test('Closed shadow DOM remains closed and element clicked', (assert) => {
+// eslint-disable-next-line max-len
+testIf(hasAttachShadow, name, 'Closed shadow DOM remains closed and element clicked', attachShadowSkipReason, (assert) => {
     // Closed shadow DOMs should remain closed (shadowRoot stays null)
     // while elements inside are still queried and clicked via internal WeakMap tracking.
     const ASSERTIONS = 3;
@@ -1387,7 +1425,7 @@ test('Closed shadow DOM remains closed and element clicked', (assert) => {
     }, 150);
 });
 
-test('Closed shadow DOM not exposed to external code', (assert) => {
+testIf(hasAttachShadow, name, 'Closed shadow DOM not exposed to external code', attachShadowSkipReason, (assert) => {
     // Verify that other elements with closed shadow DOM are not exposed
     // when the scriptlet uses >>> combinator — prevents breaking Cloudflare Turnstile etc.
     const ASSERTIONS = 3;
@@ -1422,7 +1460,7 @@ test('Closed shadow DOM not exposed to external code', (assert) => {
     }, 150);
 });
 
-test('Nested closed shadow DOM element clicked', (assert) => {
+testIf(hasAttachShadow, name, 'Nested closed shadow DOM element clicked', attachShadowSkipReason, (assert) => {
     // Two levels of closed shadow DOM, both tracked via WeakMap so elements can be queried.
     const ELEM_COUNT = 1;
     const ASSERTIONS = ELEM_COUNT + 1;
@@ -1456,7 +1494,8 @@ test('Nested closed shadow DOM element clicked', (assert) => {
     }, 150);
 });
 
-test('Closed shadow DOM with mode read once by native attachShadow element clicked', (assert) => {
+// eslint-disable-next-line max-len
+testIf(hasAttachShadow, name, 'Closed shadow DOM with mode read once by native attachShadow element clicked', attachShadowSkipReason, (assert) => {
     const ASSERTIONS = 3;
     assert.expect(ASSERTIONS);
     const done = assert.async();
@@ -1647,7 +1686,8 @@ test('isTrusted is spoofed for onclick events', (assert) => {
     }, 150);
 });
 
-test('hooks are not installed when the scriptlet exits early', (assert) => {
+// eslint-disable-next-line max-len
+testIf(hasAttachShadow, name, 'hooks are not installed when the scriptlet exits early', attachShadowSkipReason, (assert) => {
     // The shadow combinator makes the scriptlet hook attachShadow as well.
     // The selector never matches, so the running instance cannot click anything in later tests.
     const selectorsString = `#${PANEL_ID} >>> #adg-never-matches`;
@@ -1710,7 +1750,8 @@ test('hooks are not installed when the scriptlet exits early', (assert) => {
     Element.prototype.attachShadow = attachShadowBefore;
 });
 
-test('Shadow combinator inside a string does not hook attachShadow', (assert) => {
+// eslint-disable-next-line max-len
+testIf(hasAttachShadow, name, 'Shadow combinator inside a string does not hook attachShadow', attachShadowSkipReason, (assert) => {
     const CLICK_ORDER = [1, 2];
     // Assert attachShadow, elements for being clicked and hit func execution
     const ASSERTIONS = CLICK_ORDER.length + 2;
@@ -1751,7 +1792,8 @@ test('Shadow combinator inside a string does not hook attachShadow', (assert) =>
     { description: 'found at once', isAddedLater: false },
     { description: 'found by the observer', isAddedLater: true },
 ].forEach(({ description, isAddedLater }) => {
-    test(`Shadow roots attached after all elements are clicked are not observed: ${description}`, (assert) => {
+    // eslint-disable-next-line max-len
+    testIf(hasAttachShadow, name, `Shadow roots attached after all elements are clicked are not observed: ${description}`, attachShadowSkipReason, (assert) => {
         const done = assert.async();
         // Scriptlets of other tests may still wait for elements and observe shadow roots with their own hooks
         const attachShadowBefore = Element.prototype.attachShadow;
@@ -1801,7 +1843,8 @@ test('Shadow combinator inside a string does not hook attachShadow', (assert) =>
     });
 });
 
-test('Shadow DOM bridge observer - deferred content triggers click', (assert) => {
+// eslint-disable-next-line max-len
+testIf(hasAttachShadow, name, 'Shadow DOM bridge observer - deferred content triggers click', attachShadowSkipReason, (assert) => {
     // Element added to shadow DOM after a delay should still be found and clicked
     // thanks to the bridge MutationObserver on the shadow root.
     const ASSERTIONS = 2;
@@ -1889,7 +1932,8 @@ test('XPath - functions and logical operators select elements', (assert) => {
     }, 800);
 });
 
-test('XPath - functions and logical operators select elements inside closed shadow DOM', (assert) => {
+// eslint-disable-next-line max-len
+testIf(hasAttachShadow, name, 'XPath - functions and logical operators select elements inside closed shadow DOM', attachShadowSkipReason, (assert) => {
     // Numbers not used by other tests, as their scriptlets may still wait for elements
     const CLICK_ORDER = [21, 22, 23, 24];
     const TEXTS = ['  Accept\n    all ', 'Reject cookies', 'Save', 'Dismiss'];
@@ -1959,7 +2003,8 @@ test('XPath - extraMatch text match, matched only first element with text', (ass
     }, 150);
 });
 
-test('XPath - shadow host selected by XPath, element inside open shadow DOM clicked', (assert) => {
+// eslint-disable-next-line max-len
+testIf(hasAttachShadow, name, 'XPath - shadow host selected by XPath, element inside open shadow DOM clicked', attachShadowSkipReason, (assert) => {
     const ASSERTIONS = 2;
     assert.expect(ASSERTIONS);
     const done = assert.async();
@@ -1982,7 +2027,8 @@ test('XPath - shadow host selected by XPath, element inside open shadow DOM clic
     }, 150);
 });
 
-test('XPath - element added to closed shadow DOM clicked by relative XPath', (assert) => {
+// eslint-disable-next-line max-len
+testIf(hasAttachShadow, name, 'XPath - element added to closed shadow DOM clicked by relative XPath', attachShadowSkipReason, (assert) => {
     const ASSERTIONS = 3;
     assert.expect(ASSERTIONS);
     const done = assert.async();
@@ -2011,7 +2057,8 @@ test('XPath - element added to closed shadow DOM clicked by relative XPath', (as
     }, 300);
 });
 
-test('XPath - top-level and nested elements of shadow DOM clicked by descendant-or-self axis', (assert) => {
+// eslint-disable-next-line max-len
+testIf(hasAttachShadow, name, 'XPath - top-level and nested elements of shadow DOM clicked by descendant-or-self axis', attachShadowSkipReason, (assert) => {
     const CLICK_ORDER = [1, 2];
     // Assert elements for being clicked, hit func execution & click order
     const ASSERTIONS = CLICK_ORDER.length + 2;
@@ -2044,7 +2091,8 @@ test('XPath - top-level and nested elements of shadow DOM clicked by descendant-
     }, 400);
 });
 
-test('XPath - element inside nested closed shadow DOM clicked', (assert) => {
+// eslint-disable-next-line max-len
+testIf(hasAttachShadow, name, 'XPath - element inside nested closed shadow DOM clicked', attachShadowSkipReason, (assert) => {
     const ASSERTIONS = 2;
     assert.expect(ASSERTIONS);
     const done = assert.async();
@@ -2130,7 +2178,8 @@ test('XPath - invalid expression is logged with the reason, nothing is clicked',
     }, 150);
 });
 
-test('XPath - absolute path after shadow combinator selects elements of shadow tree only', (assert) => {
+// eslint-disable-next-line max-len
+testIf(hasAttachShadow, name, 'XPath - absolute path after shadow combinator selects elements of shadow tree only', attachShadowSkipReason, (assert) => {
     const ASSERTIONS = 3;
     assert.expect(ASSERTIONS);
     const done = assert.async();
@@ -2425,7 +2474,7 @@ test('clickType:native forces native dispatch over React internal handlers', (as
     }, 150);
 });
 
-module(`${name} - event listener compatibility`, (hooks) => {
+module(listenerModule, (hooks) => {
     let documentListeners;
 
     const listenOnDocument = (listener, capture = false) => {
@@ -2565,7 +2614,8 @@ module(`${name} - event listener compatibility`, (hooks) => {
                 return kind === 'function' ? callback : { handleEvent: callback };
             };
 
-            test(`remove independently across targets: ${kind}, capture=${capture}`, (assert) => {
+            // eslint-disable-next-line max-len
+            testIf(hasEventTargetConstructor, listenerModule, `remove independently across targets: ${kind}, capture=${capture}`, eventTargetSkipReason, (assert) => {
                 spoofClickEventsIsTrusted();
                 const first = new EventTarget();
                 const second = new EventTarget();
@@ -2585,7 +2635,8 @@ module(`${name} - event listener compatibility`, (hooks) => {
                 assert.strictEqual(calls, 1, 'Other target remains removable');
             });
 
-            test(`duplicate registration after cross-target removal: ${kind}, capture=${capture}`, (assert) => {
+            // eslint-disable-next-line max-len
+            testIf(hasEventTargetConstructor, listenerModule, `duplicate registration after cross-target removal: ${kind}, capture=${capture}`, eventTargetSkipReason, (assert) => {
                 spoofClickEventsIsTrusted();
                 const first = new EventTarget();
                 const second = new EventTarget();
@@ -2603,7 +2654,8 @@ module(`${name} - event listener compatibility`, (hooks) => {
                 assert.strictEqual(calls, 1, 'Removal leaves no duplicate behind');
             });
 
-            test(`removal from an unrelated target: ${kind}, capture=${capture}`, (assert) => {
+            // eslint-disable-next-line max-len
+            testIf(hasEventTargetConstructor, listenerModule, `removal from an unrelated target: ${kind}, capture=${capture}`, eventTargetSkipReason, (assert) => {
                 spoofClickEventsIsTrusted();
                 const target = new EventTarget();
                 const unrelated = new EventTarget();
@@ -2621,7 +2673,8 @@ module(`${name} - event listener compatibility`, (hooks) => {
         });
     });
 
-    test('capture and bubble registrations remain independent', (assert) => {
+    // eslint-disable-next-line max-len
+    testIf(hasEventTargetConstructor, listenerModule, 'capture and bubble registrations remain independent', eventTargetSkipReason, (assert) => {
         spoofClickEventsIsTrusted();
         const target = new EventTarget();
         let calls = 0;
@@ -2639,7 +2692,8 @@ module(`${name} - event listener compatibility`, (hooks) => {
         assert.strictEqual(calls, 3, 'Both registrations can be removed');
     });
 
-    test('once and AbortSignal retain native listener lifetime', (assert) => {
+    // eslint-disable-next-line max-len
+    testIf(hasEventTargetConstructor && hasAbortSignalOption, listenerModule, 'once and AbortSignal retain native listener lifetime', !hasEventTargetConstructor ? eventTargetSkipReason : abortSignalSkipReason, (assert) => {
         spoofClickEventsIsTrusted();
         const target = new EventTarget();
         const controller = new AbortController();
@@ -2823,7 +2877,8 @@ module(`${name} - event listener compatibility`, (hooks) => {
     });
 
     ['document', 'open', 'closed'].forEach((mode) => {
-        test(`click forwarded untrusted from a label is spoofed for all listeners: ${mode} tree`, (assert) => {
+        // eslint-disable-next-line max-len
+        testIf(mode === 'document' || hasAttachShadow, listenerModule, `click forwarded untrusted from a label is spoofed for all listeners: ${mode} tree`, attachShadowSkipReason, (assert) => {
             const done = assert.async();
             runScriptlet(name, [mode === 'document' ? '#clicked' : '#host >>> #clicked', '', '50'], false);
             const host = document.createElement('div');
@@ -2855,7 +2910,8 @@ module(`${name} - event listener compatibility`, (hooks) => {
     });
 
     ['open', 'closed'].forEach((mode) => {
-        test(`click forwarded untrusted from a label containing a shadow host is spoofed: ${mode} tree`, (assert) => {
+        // eslint-disable-next-line max-len
+        testIf(hasAttachShadow, listenerModule, `click forwarded untrusted from a label containing a shadow host is spoofed: ${mode} tree`, attachShadowSkipReason, (assert) => {
             const done = assert.async();
             document.getElementById('root').insertAdjacentHTML(
                 'beforeend',
@@ -2878,7 +2934,8 @@ module(`${name} - event listener compatibility`, (hooks) => {
         });
     });
 
-    test('click forwarded untrusted from a label wrapping the slot of the clicked element is spoofed', (assert) => {
+    // eslint-disable-next-line max-len
+    testIf(hasAttachShadow, listenerModule, 'click forwarded untrusted from a label wrapping the slot of the clicked element is spoofed', attachShadowSkipReason, (assert) => {
         const done = assert.async();
         // Checkbox web component: its light DOM text is slotted into a label inside its shadow tree.
         // Slots of closed shadow roots are not exposed, so only an open one is supported.
@@ -3054,7 +3111,8 @@ module(`${name} - event listener compatibility`, (hooks) => {
         }, 250);
     });
 
-    test('page click on another element in the shadow tree of the control is not spoofed', (assert) => {
+    // eslint-disable-next-line max-len
+    testIf(hasAttachShadow, listenerModule, 'page click on another element in the shadow tree of the control is not spoofed', attachShadowSkipReason, (assert) => {
         const done = assert.async();
         document.getElementById('root').insertAdjacentHTML(
             'beforeend',
@@ -3100,7 +3158,8 @@ module(`${name} - event listener compatibility`, (hooks) => {
         { description: 'the host of an open shadow root above it', targetId: 'open-host', isSpoofed: false },
         { description: 'an element of an open shadow root above it', targetId: 'sibling', isSpoofed: false },
     ].forEach(({ description, targetId, isSpoofed }) => {
-        test(`page click on ${description} during the scriptlet click is spoofed: ${isSpoofed}`, (assert) => {
+        // eslint-disable-next-line max-len
+        testIf(hasAttachShadow, listenerModule, `page click on ${description} during the scriptlet click is spoofed: ${isSpoofed}`, attachShadowSkipReason, (assert) => {
             const done = assert.async();
             runScriptlet(name, ['#open-host >>> #closed-host >>> #clicked', '', '50'], false);
             const openHost = document.createElement('div');
@@ -3426,7 +3485,10 @@ test('page events of all spoofed types are trusted', (assert) => {
     // Other types are not spoofed
     other.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
 
-    const expected = Object.fromEntries(SPOOFED_EVENT_TYPES.map(({ type }) => [type, true]));
+    const expected = {};
+    SPOOFED_EVENT_TYPES.forEach(({ type }) => {
+        expected[type] = true;
+    });
     expected.dblclick = false;
     assert.deepEqual(received, expected, 'Events of spoofed types are trusted, others are not');
 });

@@ -1,5 +1,5 @@
 /* eslint-disable no-underscore-dangle, no-console */
-import { clearGlobalProps } from '../helpers';
+import { clearGlobalProps, skipTest } from '../helpers';
 
 const { test, module } = QUnit;
 const name = 'set-constant';
@@ -66,9 +66,7 @@ test('Checking if alias name works', (assert) => {
 });
 
 if (!isSupported) {
-    test('unsupported', (assert) => {
-        assert.ok(true, 'Browser does not support it');
-    });
+    skipTest(name, 'unsupported', 'document.body.append is not supported');
 } else {
     test('sets values correctly', (assert) => {
         // settings constant to true;

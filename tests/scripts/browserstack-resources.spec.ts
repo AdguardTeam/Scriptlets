@@ -41,6 +41,7 @@ import {
 } from '../../tools/browserstack/resources';
 import {
     assertRunPassed,
+    buildRunSummary,
     formatRunReport,
     formatTargetReport,
     getInitialFullTimeouts,
@@ -96,38 +97,69 @@ const createFakeTunnel = (options: {
 const createTargetReport = (
     target = BROWSERSTACK_TARGETS[0],
     status: Status = STATUS.PASSED,
-): TargetReport => ({
-    target,
-    status,
-    sessionIds: ['session-1'],
-    actualBrowserVersion: '131.0',
-    attempts: 1,
-    durationMs: 1000,
-    pages: [{
-        fileName: 'helpers-noop.html',
+): TargetReport => {
+    const accepted = status === STATUS.PASSED || status === STATUS.SKIPPED;
+    let itemStatus: Status = STATUS.FAILED;
+    if (status === STATUS.PASSED) {
+        itemStatus = STATUS.PASSED;
+    } else if (status === STATUS.SKIPPED) {
+        itemStatus = STATUS.SKIPPED;
+    }
+    let testSummary = { passed: 0, failed: 1, skipped: 0 };
+    if (itemStatus === STATUS.PASSED) {
+        testSummary = { passed: 1, failed: 0, skipped: 0 };
+    } else if (itemStatus === STATUS.SKIPPED) {
+        testSummary = { passed: 0, failed: 0, skipped: 1 };
+    }
+    const skipReason = itemStatus === STATUS.SKIPPED ? 'skipped reason' : null;
+    return {
+        target,
         status,
-        modules: [{
-            name: 'module',
-            status: status === STATUS.PASSED ? STATUS.PASSED : STATUS.FAILED,
-            runtime: 1,
-            errors: [],
-        }],
-        tests: {
-            test: {
-                name: 'test',
-                status: status === STATUS.PASSED ? STATUS.PASSED : STATUS.FAILED,
+        sessionIds: ['session-1'],
+        actualBrowserVersion: '131.0',
+        attempts: 1,
+        durationMs: 1000,
+        pages: [{
+            fileName: 'helpers-noop.html',
+            status,
+            modules: [{
+                name: 'module',
+                status: itemStatus === STATUS.SKIPPED ? STATUS.PASSED : itemStatus,
                 runtime: 1,
                 errors: [],
+            }],
+            tests: {
+                test: {
+                    name: 'test',
+                    fullName: ['module', 'test'],
+                    status: itemStatus,
+                    runtime: 1,
+                    errors: [],
+                    skipReason,
+                },
             },
+            summary: testSummary,
+            skipReason,
+            error: accepted
+                ? null
+                : `Failed for ${credentials.user} ${credentials.key}`,
+        }],
+        summary: {
+            pages: {
+                passed: status === STATUS.PASSED ? 1 : 0,
+                failed: status === STATUS.PASSED || status === STATUS.SKIPPED ? 0 : 1,
+                skipped: status === STATUS.SKIPPED ? 1 : 0,
+                infra: 0,
+                timeout: 0,
+                notRun: 0,
+            },
+            tests: testSummary,
         },
-        error: status === STATUS.PASSED
+        error: accepted
             ? null
-            : `Failed for ${credentials.user} ${credentials.key}`,
-    }],
-    error: status === STATUS.PASSED
-        ? null
-        : `Target failed for ${credentials.user} ${credentials.key}`,
-});
+            : `Target failed for ${credentials.user} ${credentials.key}`,
+    };
+};
 
 const originalExitCode = process.exitCode;
 
@@ -764,9 +796,29 @@ describe('BrowserStack resources', () => {
         expect(createDriver).not.toHaveBeenCalled();
         expect(reports).toHaveLength(3);
         reports.forEach((report) => {
-            expect(report.status).toBe(STATUS.FAILED);
+            expect(report.status).toBe(STATUS.NOT_RUN);
             expect(report.attempts).toBe(0);
-            expect(report.pages).toEqual([]);
+            expect(report.pages).toHaveLength(1);
+            expect(report.pages[0]).toEqual({
+                fileName: 'helpers-noop.html',
+                status: STATUS.NOT_RUN,
+                modules: [],
+                tests: {},
+                summary: { passed: 0, failed: 0, skipped: 0 },
+                skipReason: null,
+                error: null,
+            });
+            expect(report.summary).toEqual({
+                pages: {
+                    passed: 0,
+                    failed: 0,
+                    skipped: 0,
+                    infra: 0,
+                    timeout: 0,
+                    notRun: 1,
+                },
+                tests: { passed: 0, failed: 0, skipped: 0 },
+            });
             expect(report.error).toMatch(/shut down/);
         });
         expect(results).toHaveLength(3);
@@ -780,7 +832,11 @@ describe('BrowserStack resources', () => {
         );
         expect(createDriver).not.toHaveBeenCalled();
         expect(singleResult.attempts).toBe(0);
-        expect(singleResult.status).toBe(STATUS.FAILED);
+        expect(singleResult.status).toBe(STATUS.NOT_RUN);
+        expect(singleResult.pages).toHaveLength(1);
+        expect(singleResult.pages[0].status).toBe(STATUS.NOT_RUN);
+        expect(singleResult.pages[0].error).toBeNull();
+        expect(singleResult.summary.pages.notRun).toBe(1);
         expect(singleResult.error).toMatch(/shut down/);
     });
 
@@ -911,6 +967,7 @@ describe('BrowserStack resources', () => {
             pageCount: 10,
             concurrency: 1,
             targets: [targetReport],
+            summary: buildRunSummary([targetReport]),
         };
 
         const targetText = formatTargetReport(targetReport, credentials);

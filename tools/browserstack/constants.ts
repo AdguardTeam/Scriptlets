@@ -4,6 +4,10 @@
 export const STATUS = {
     PASSED: 'passed',
     FAILED: 'failed',
+    SKIPPED: 'skipped',
+    INFRA: 'infra',
+    TIMEOUT: 'timeout',
+    NOT_RUN: 'not-run',
 } as const;
 
 export type Status = (typeof STATUS)[keyof typeof STATUS];
