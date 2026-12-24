@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import kleur from 'kleur';
 import { describe, expect, it } from 'vitest';
 
 import { BROWSERSTACK_TARGETS } from '../../tools/browserstack/config';
@@ -579,19 +580,26 @@ describe('BrowserStack results', () => {
             summary: buildRunSummary(targets),
         };
 
-        const summary = formatRunReport(report, credentials).split('\n')[0];
-        expect(summary).toContain('1 passed, 1 skipped, 4 failed,');
-        expect(summary).not.toContain('5 failed');
+        const previousKleurEnabled = kleur.enabled;
+        kleur.enabled = false;
+        try {
+            const summary = formatRunReport(report, credentials).split('\n')[0];
+            expect(summary).toContain('1 passed, 1 skipped, 4 failed,');
+            expect(summary).not.toContain('5 failed');
 
-        const skipped = formatTargetReport(skippedTarget, credentials);
-        expect(skipped).toContain('firefox-latest skipped');
-        expect(skipped).toContain('○ skipped.html (skipped)');
-        expect(skipped).not.toContain('✕');
-        expect(skipped).not.toContain('firefox-latest failed');
+            const skipped = formatTargetReport(skippedTarget, credentials);
+            expect(skipped).toContain('firefox-latest skipped');
+            expect(skipped).toContain('○ skipped.html (skipped)');
+            expect(skipped).toContain('skip reason: QUnit test skipped');
+            expect(skipped).not.toContain('✕');
+            expect(skipped).not.toContain('firefox-latest failed');
 
-        const failed = formatTargetReport(errorTargets[0], credentials);
-        expect(failed).toContain('edge-latest failed');
-        expect(failed).toContain('✕ failed.html (failed)');
+            const failed = formatTargetReport(errorTargets[0], credentials);
+            expect(failed).toContain('edge-latest failed');
+            expect(failed).toContain('✕ failed.html (failed)');
+        } finally {
+            kleur.enabled = previousKleurEnabled;
+        }
     });
 
     it('accepts passed and skipped targets and pages', () => {

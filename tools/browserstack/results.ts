@@ -529,6 +529,9 @@ export const formatTargetReport = (
             marker = kleur.red('✕');
         }
         lines.push(`  ${marker} ${page.fileName} (${page.status})`);
+        if (page.status === STATUS.SKIPPED && page.skipReason) {
+            lines.push(`    skip reason: ${page.skipReason}`);
+        }
         if (page.error) {
             lines.push(kleur.red(`    ${page.error}`));
         }
