@@ -1756,7 +1756,12 @@ test('hooks are not installed when the scriptlet exits early', (assert) => {
         assert.notOk(isAttachShadowHookInstalled(), `${description} leaves attachShadow intact`);
     });
 
-    runScriptlet(name, [selectorsString, '', '', '', '1']);
+    // A real shadow combinator hooks attachShadow, which Firefox 52 lacks.
+    // Use a plain descendant selector of the same element there to check listener hooks.
+    const positiveSelectorsString = hasAttachShadow
+        ? selectorsString
+        : `#${PANEL_ID} #adg-never-matches`;
+    runScriptlet(name, [positiveSelectorsString, '', '', '', '1']);
     assert.ok(isEventListenerHookInstalled(), 'Running scriptlet hooks event listener methods');
 
     Element.prototype.attachShadow = attachShadowBefore;

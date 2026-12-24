@@ -129,15 +129,18 @@ secrets skip the run with a warning.
   one skipped test or module), `timeout` (page load or readiness timeout),
   `infra` (driver or session error), or `not-run`. Skip reasons are stored in
   `page.skipReason` and `test.skipReason`.
-- A target gets the worst status of its pages in this order:
+- A target usually gets the worst status of its pages in this order:
   `not-run > infra > timeout > failed > skipped > passed`. A target with at
   least one `not-run` page is `not-run`, even when most pages finished.
-  `target.error` is set only for non-accepted targets; passed and skipped
-  targets have `error: null`.
+  Teardown errors or an empty test file list force the target status to
+  `failed`. `target.error` is set only for non-accepted targets; passed and
+  skipped targets have `error: null`.
 - Failed, timed-out and skipped pages do not stop the target and are not
-  retried. An infra error stops the remaining pages as `not-run` and retries
-  the target from the first unfinished (`not-run` or `infra`) page, keeping
-  finished pages and appending session IDs.
+  retried. An infra error stops the remaining pages as `not-run`. The target
+  retries from the first unfinished (`not-run` or `infra`) page only for a
+  retryable infra error: session creation or loss, connection, tunnel, or
+  session-busy errors. Other driver errors leave the `infra` and `not-run`
+  pages without a retry. Retries keep finished pages and append session IDs.
 - After 3 consecutive page timeouts, the runner stops the target, leaves the
   remaining pages `not-run`, and sets the target error. This prevents a broken
   tunnel from waiting the full page timeout for every remaining page.

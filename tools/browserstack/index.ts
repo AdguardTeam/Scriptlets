@@ -431,11 +431,12 @@ export const executeRun = async (options: RunOptions): Promise<RunReport | null>
         }
     }
 
+    const primaryError = runError;
     try {
         await cleanupResources(resources, runError);
     } catch (cleanupError) {
         runError = cleanupError;
-        cleanupFailed = true;
+        cleanupFailed = cleanupError !== primaryError;
     } finally {
         stopWatchdogTimer();
         if (hardExitTimer) {

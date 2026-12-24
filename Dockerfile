@@ -48,6 +48,11 @@ RUN pnpm config set store-dir /pnpm-store
 # ============================================================================
 FROM base AS deps
 
+# jq is used by the Vitest tests of the CI report filter files.
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends jq && \
+    rm -rf /var/lib/apt/lists/*
+
 # pnpm needs every workspace manifest present to validate the frozen lockfile
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY tests/package.json ./tests/
@@ -197,10 +202,6 @@ COPY --from=test-qunit /out/ /
 # Runs Vitest tests
 # ============================================================================
 FROM source AS test-vitest
-
-RUN apt-get update && \
-    apt-get install -y --no-install-recommends jq && \
-    rm -rf /var/lib/apt/lists/*
 
 RUN --mount=type=cache,target=/pnpm-store,id=scriptlets-pnpm \
     mkdir -p /out && \

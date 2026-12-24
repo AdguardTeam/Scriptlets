@@ -167,15 +167,26 @@ describe('CI Docker infrastructure', () => {
         expect(base.indexOf('apt-get update')).toBeLessThan(base.indexOf('COPY . /scriptlets'));
     });
 
-    it('installs jq in the Vitest stage for report filter tests', () => {
+    it('installs jq before copying sources in the Vitest stage lineage', () => {
         const stages = readDockerfileStages();
+        const deps = stages.get('deps');
+        const source = stages.get('source');
         const vitest = stages.get('test-vitest');
+        expect(deps).toBeDefined();
+        expect(source).toBeDefined();
         expect(vitest).toBeDefined();
-        if (!vitest) {
+        if (!deps || !source || !vitest) {
             return;
         }
-        expect(vitest).toContain('apt-get install -y --no-install-recommends jq');
-        expect(vitest.indexOf('apt-get install')).toBeLessThan(vitest.indexOf('pnpm test:vitest'));
+        expect(source).toContain('FROM deps AS source');
+        expect(vitest).toContain('FROM source AS test-vitest');
+        const lineage = `${deps}\n${source}\n${vitest}`;
+        const jqInstall = lineage.indexOf('apt-get install -y --no-install-recommends jq');
+        const copySources = lineage.indexOf('COPY . /scriptlets');
+        expect(jqInstall).toBeGreaterThanOrEqual(0);
+        expect(copySources).toBeGreaterThanOrEqual(0);
+        expect(jqInstall).toBeLessThan(copySources);
+        expect(vitest).not.toContain('apt-get install');
     });
 
     it('accepts valid smoke and full reports with jq filters', () => {

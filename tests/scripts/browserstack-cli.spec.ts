@@ -933,6 +933,46 @@ describe('BrowserStack smoke CLI', () => {
         expect(fs.existsSync(path.join(outputDir, SMOKE_REPORT_FILE))).toBe(true);
     });
 
+    it('writes a failed smoke report once when cleanup rethrows the primary error', async () => {
+        vi.spyOn(console, 'log').mockImplementation(() => undefined);
+        vi.mocked(runTargets).mockImplementation(createRunTargetsMock(STATUS.FAILED));
+        vi.mocked(cleanupResources).mockImplementationOnce(async (_resources, primaryError) => {
+            throw primaryError;
+        });
+        const outputDir = makeTempDir();
+
+        await expect(executeRun({
+            mode: RUN_MODE.SMOKE,
+            concurrency: 1,
+            outputDir,
+        })).rejects.toThrow(/BrowserStack run failed/);
+
+        expect(writeRunReport).toHaveBeenCalledTimes(1);
+        const parsed = JSON.parse(
+            fs.readFileSync(path.join(outputDir, SMOKE_REPORT_FILE), 'utf8'),
+        );
+        expect(parsed.error).toBeUndefined();
+    });
+
+    it('writes a failed smoke report again when cleanup fails with another error', async () => {
+        vi.spyOn(console, 'log').mockImplementation(() => undefined);
+        vi.mocked(runTargets).mockImplementation(createRunTargetsMock(STATUS.FAILED));
+        vi.mocked(cleanupResources).mockRejectedValueOnce(new Error('cleanup failed after assertion'));
+        const outputDir = makeTempDir();
+
+        await expect(executeRun({
+            mode: RUN_MODE.SMOKE,
+            concurrency: 1,
+            outputDir,
+        })).rejects.toThrow(/cleanup failed after assertion/);
+
+        expect(writeRunReport).toHaveBeenCalledTimes(2);
+        const parsed = JSON.parse(
+            fs.readFileSync(path.join(outputDir, SMOKE_REPORT_FILE), 'utf8'),
+        );
+        expect(parsed.error).toBe('cleanup failed after assertion');
+    });
+
     it('registers signal handlers during the run and removes them on finish', async () => {
         vi.spyOn(console, 'log').mockImplementation(() => undefined);
         let resolveTargets: (reports: TargetReport[]) => void = () => undefined;
