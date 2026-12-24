@@ -9,7 +9,7 @@ import {
 
 type ResourceTimingEntry = {
     name: string;
-    startTime?: number;
+    startTime?: number | null;
 };
 
 const setDescriptor = (
@@ -122,6 +122,53 @@ describe('recordPageEffects resource timing fallback', () => {
         ]);
         recorder.stop();
         expect(clearResourceTimings).not.toHaveBeenCalled();
+    });
+
+    it('records a reloaded URL after clearResourceTimings without a numeric startTime', async () => {
+        const url = 'https://example.com/reloaded.js';
+        const entries: ResourceTimingEntry[] = [];
+        const { helpers } = await setupFallback(entries);
+        const recorder = helpers.recordPageEffects();
+
+        entries.push({ name: url });
+        expect(recorder.getRecords()).toEqual([`resource:${url}`]);
+        entries.push({ name: url });
+        expect(recorder.getRecords()).toEqual([`resource:${url}`, `resource:${url}`]);
+
+        // the buffer is cleared and the same URL is loaded before the next read
+        entries.splice(0, entries.length, { name: url });
+        expect(recorder.getRecords()).toEqual([
+            `resource:${url}`,
+            `resource:${url}`,
+            `resource:${url}`,
+        ]);
+
+        entries.length = 0;
+        expect(recorder.getRecords()).toEqual([
+            `resource:${url}`,
+            `resource:${url}`,
+            `resource:${url}`,
+        ]);
+        entries.push({ name: url });
+        expect(recorder.getRecords()).toEqual([
+            `resource:${url}`,
+            `resource:${url}`,
+            `resource:${url}`,
+            `resource:${url}`,
+        ]);
+        recorder.stop();
+    });
+
+    it('records two entries with the same name and non-numeric startTime', async () => {
+        const url = 'https://example.com/same-start.js';
+        const entries: ResourceTimingEntry[] = [];
+        const { helpers } = await setupFallback(entries);
+        const recorder = helpers.recordPageEffects();
+
+        entries.push({ name: url, startTime: null }, { name: url, startTime: null });
+        expect(recorder.getRecords()).toEqual([`resource:${url}`, `resource:${url}`]);
+        expect(recorder.getRecords()).toEqual([`resource:${url}`, `resource:${url}`]);
+        recorder.stop();
     });
 
     it('records a URL from the buffer before recording when it is loaded again', async () => {

@@ -538,30 +538,36 @@ export const recordPageEffects = () => {
     const records = [];
     const resources = [];
     /**
-     * Returns resource timing entries with keys which identify each load of a resource:
-     * its name and start time, or an occurrence number of the name if the start time is unavailable.
+     * Returns whether a resource timing entry has a numeric start time.
      *
-     * @returns {Array<{ entry: PerformanceEntry, key: string }>} Resource timing entries with keys.
+     * @param {PerformanceEntry} entry Resource timing entry.
+     * @returns {boolean} Whether the entry has a numeric start time.
      */
-    const getResourceTimingEntries = () => {
-        const occurrences = new Map();
-        return performance.getEntriesByType('resource').map((entry) => {
-            let key;
-            if (typeof entry.startTime === 'number' && Number.isFinite(entry.startTime)) {
-                key = JSON.stringify([entry.name, entry.startTime]);
-            } else {
-                const occurrence = occurrences.get(entry.name) || 0;
-                occurrences.set(entry.name, occurrence + 1);
-                key = JSON.stringify([entry.name, null, occurrence]);
-            }
-            return { entry, key };
-        });
-    };
-    const seenResourceKeys = new Set(
-        !HAS_RESOURCE_OBSERVER && HAS_RESOURCE_TIMING
-            ? getResourceTimingEntries().map(({ key }) => key)
-            : [],
+    const hasNumericStartTime = (entry) => (
+        typeof entry.startTime === 'number' && Number.isFinite(entry.startTime)
     );
+    /**
+     * Returns the deduplication key of an entry with a numeric start time.
+     *
+     * @param {PerformanceEntry} entry Resource timing entry.
+     * @returns {string} Key of the entry.
+     */
+    const getStartTimeKey = (entry) => JSON.stringify([entry.name, entry.startTime]);
+    // seen entries with a numeric start time, and counts of entries without it in the last read buffer
+    const seenResourceStartTimeKeys = new Set();
+    const lastResourceTimingCounts = new Map();
+    if (!HAS_RESOURCE_OBSERVER && HAS_RESOURCE_TIMING) {
+        performance.getEntriesByType('resource').forEach((entry) => {
+            if (hasNumericStartTime(entry)) {
+                seenResourceStartTimeKeys.add(getStartTimeKey(entry));
+            } else {
+                lastResourceTimingCounts.set(
+                    entry.name,
+                    (lastResourceTimingCounts.get(entry.name) || 0) + 1,
+                );
+            }
+        });
+    }
     const record = (label) => () => {
         records.push(label);
     };
@@ -613,16 +619,44 @@ export const recordPageEffects = () => {
     /**
      * Records resource timing entries which are new since the last read, so a
      * repeated read does not duplicate an entry, while a new load of the same URL is recorded.
+     * Entries without a numeric start time are matched by their count in the buffer: when the
+     * count decreases, the buffer was cleared and the count of the name starts again.
      */
     const recordResourceTimingEntries = () => {
         if (!HAS_RESOURCE_TIMING) {
             return;
         }
-        getResourceTimingEntries().forEach(({ entry, key }) => {
-            if (!seenResourceKeys.has(key)) {
-                seenResourceKeys.add(key);
+        const entries = performance.getEntriesByType('resource');
+        const currentCounts = new Map();
+        entries.forEach((entry) => {
+            if (!hasNumericStartTime(entry)) {
+                currentCounts.set(entry.name, (currentCounts.get(entry.name) || 0) + 1);
+            }
+        });
+        const previousCounts = new Map();
+        currentCounts.forEach((count, name) => {
+            const previousCount = lastResourceTimingCounts.get(name) || 0;
+            previousCounts.set(name, count < previousCount ? 0 : previousCount);
+        });
+        const occurrences = new Map();
+        entries.forEach((entry) => {
+            if (hasNumericStartTime(entry)) {
+                const key = getStartTimeKey(entry);
+                if (!seenResourceStartTimeKeys.has(key)) {
+                    seenResourceStartTimeKeys.add(key);
+                    resources.push(`resource:${entry.name}`);
+                }
+                return;
+            }
+            const occurrence = occurrences.get(entry.name) || 0;
+            occurrences.set(entry.name, occurrence + 1);
+            if (occurrence >= (previousCounts.get(entry.name) || 0)) {
                 resources.push(`resource:${entry.name}`);
             }
+        });
+        lastResourceTimingCounts.clear();
+        currentCounts.forEach((count, name) => {
+            lastResourceTimingCounts.set(name, count);
         });
     };
     let observer;
