@@ -11,6 +11,8 @@ import {
     buildRunSummary,
     buildTargetSummary,
     foldPageStatuses,
+    formatRunReport,
+    formatTargetReport,
     getTargetError,
     redactSecrets,
     writeRunReport,
@@ -525,6 +527,71 @@ describe('BrowserStack results', () => {
             credentials,
         )).toBe('[REDACTED] [REDACTED] [REDACTED]');
         expect(redactSecrets('nothing to redact', credentials)).toBe('nothing to redact');
+    });
+
+    it('formats skipped targets and pages without counting them as failed', () => {
+        const credentials = {
+            user: 'user-secret',
+            key: 'key-secret',
+        };
+        const makeTarget = (
+            targetIndex: number,
+            status: TargetReport['status'],
+            pages: PageResult[],
+        ): TargetReport => ({
+            target: BROWSERSTACK_TARGETS[targetIndex],
+            status,
+            sessionIds: [`session-${targetIndex + 1}`],
+            actualBrowserVersion: '131.0',
+            attempts: 1,
+            durationMs: 100,
+            pages,
+            summary: buildTargetSummary(pages),
+            error: null,
+        });
+        const passedTarget = makeTarget(0, STATUS.PASSED, [
+            createPage('passed.html', STATUS.PASSED),
+        ]);
+        const skippedTarget = makeTarget(1, STATUS.SKIPPED, [
+            createPage('skipped.html', STATUS.SKIPPED, {
+                summary: { passed: 0, failed: 0, skipped: 1 },
+                skipReason: 'QUnit test skipped',
+            }),
+        ]);
+        const errorStatuses = [
+            STATUS.FAILED,
+            STATUS.INFRA,
+            STATUS.TIMEOUT,
+            STATUS.NOT_RUN,
+        ];
+        const errorTargets = errorStatuses.map((status, index) => makeTarget(
+            index + 2,
+            status,
+            [createPage(`${status}.html`, status)],
+        ));
+        const targets = [passedTarget, skippedTarget, ...errorTargets];
+        const report: RunReport = {
+            mode: RUN_MODE.FULL,
+            durationMs: 1000,
+            pageCount: targets.reduce((count, target) => count + target.pages.length, 0),
+            concurrency: 1,
+            targets,
+            summary: buildRunSummary(targets),
+        };
+
+        const summary = formatRunReport(report, credentials).split('\n')[0];
+        expect(summary).toContain('1 passed, 1 skipped, 4 failed,');
+        expect(summary).not.toContain('5 failed');
+
+        const skipped = formatTargetReport(skippedTarget, credentials);
+        expect(skipped).toContain('firefox-latest skipped');
+        expect(skipped).toContain('○ skipped.html (skipped)');
+        expect(skipped).not.toContain('✕');
+        expect(skipped).not.toContain('firefox-latest failed');
+
+        const failed = formatTargetReport(errorTargets[0], credentials);
+        expect(failed).toContain('edge-latest failed');
+        expect(failed).toContain('✕ failed.html (failed)');
     });
 
     it('accepts passed and skipped targets and pages', () => {

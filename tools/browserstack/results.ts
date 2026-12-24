@@ -504,9 +504,14 @@ export const formatTargetReport = (
     result: TargetReport,
     credentials: BrowserStackCredentials,
 ): string => {
-    const status = result.status === STATUS.PASSED
-        ? kleur.green(result.status)
-        : kleur.red(result.status);
+    let status: string;
+    if (result.status === STATUS.PASSED) {
+        status = kleur.green(result.status);
+    } else if (result.status === STATUS.SKIPPED) {
+        status = kleur.yellow(result.status);
+    } else {
+        status = kleur.red(result.status);
+    }
     const attempts = `${result.attempts} attempt${result.attempts === 1 ? '' : 's'}`;
     const lines = [
         `${kleur.bold(result.target.id)} ${status} `
@@ -515,7 +520,14 @@ export const formatTargetReport = (
         `  sessions: ${result.sessionIds.length > 0 ? result.sessionIds.join(', ') : 'none'}`,
     ];
     result.pages.forEach((page) => {
-        const marker = page.status === STATUS.PASSED ? kleur.green('✓') : kleur.red('✕');
+        let marker: string;
+        if (page.status === STATUS.PASSED) {
+            marker = kleur.green('✓');
+        } else if (page.status === STATUS.SKIPPED) {
+            marker = kleur.yellow('○');
+        } else {
+            marker = kleur.red('✕');
+        }
         lines.push(`  ${marker} ${page.fileName} (${page.status})`);
         if (page.error) {
             lines.push(kleur.red(`    ${page.error}`));
@@ -539,10 +551,20 @@ export const formatRunReport = (
     credentials: BrowserStackCredentials,
 ): string => {
     const passedTargets = report.targets.filter((target) => target.status === STATUS.PASSED).length;
-    const failedTargets = report.targets.length - passedTargets;
+    const skippedTargets = report.targets.filter((target) => target.status === STATUS.SKIPPED).length;
+    const failedTargets = report.targets.filter((target) => (
+        target.status === STATUS.FAILED
+        || target.status === STATUS.INFRA
+        || target.status === STATUS.TIMEOUT
+        || target.status === STATUS.NOT_RUN
+    )).length;
+    const skippedSummary = skippedTargets > 0
+        ? kleur.yellow(`${skippedTargets} skipped`)
+        : '0 skipped';
     const lines = [
         `${kleur.bold(`BrowserStack ${report.mode} run`)}: `
         + `${kleur.green(`${passedTargets} passed`)}, `
+        + `${skippedSummary}, `
         + `${failedTargets > 0 ? kleur.red(`${failedTargets} failed`) : '0 failed'}, `
         + `${report.pageCount} pages, concurrency ${report.concurrency}, ${
             formatDuration(report.durationMs)}`,
