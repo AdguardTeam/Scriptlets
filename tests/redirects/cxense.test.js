@@ -8,13 +8,10 @@ import {
     sleep,
     stubReadyState,
     trackPageWatchers,
-    testIf,
 } from '../helpers';
 
 const { test, module } = QUnit;
 const name = 'cxense';
-const hasAdoptedStyleSheets = typeof ShadowRoot !== 'undefined'
-    && 'adoptedStyleSheets' in ShadowRoot.prototype;
 
 const SEARCH_URL = 'https://api.cxense.com/document/search?callback={{callback}}&persisted=abcdef&json=%7B%7D';
 
@@ -709,8 +706,7 @@ test('No requests, cookies or storage items', async (assert) => {
     }
 });
 
-// eslint-disable-next-line max-len
-testIf(hasAdoptedStyleSheets, name, 'Shows a widget which the page requests as a list of links, without code of the response', 'ShadowRoot.adoptedStyleSheets is not supported', async (assert) => {
+test('Shows a widget which the page requests as a list of links, without code of the response', async (assert) => {
     // the widget is far from the viewport, so that its image is not requested at once
     addElement('cxenseTestSpacer').style.height = '3000px';
     const target = addElement('cxenseTestTarget');
@@ -761,7 +757,8 @@ testIf(hasAdoptedStyleSheets, name, 'Shows a widget which the page requests as a
         assert.strictEqual(image.getAttribute('alt'), '', 'image is decorative');
         assert.true(image.naturalWidth > 0, 'image is loaded');
         assert.strictEqual(image.nextElementSibling.tagName, 'SPAN', 'image is before the title');
-        const hasStyle = root.adoptedStyleSheets.length === 1 || root.querySelector('style') !== null;
+        const hasStyle = (root.adoptedStyleSheets && root.adoptedStyleSheets.length === 1)
+            || root.querySelector('style') !== null;
         assert.true(hasStyle, 'list has its own style');
         assert.strictEqual(getComputedStyle(root.querySelector('ul')).listStyleType, 'none', 'style is applied');
         assert.strictEqual(document.body.style.display, '', 'style of the response is not applied');

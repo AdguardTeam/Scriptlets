@@ -537,9 +537,29 @@ export const getAttributeNames = (el) => (
 export const recordPageEffects = () => {
     const records = [];
     const resources = [];
-    const seenResourceNames = new Set(
+    /**
+     * Returns resource timing entries with keys which identify each load of a resource:
+     * its name and start time, or an occurrence number of the name if the start time is unavailable.
+     *
+     * @returns {Array<{ entry: PerformanceEntry, key: string }>} Resource timing entries with keys.
+     */
+    const getResourceTimingEntries = () => {
+        const occurrences = new Map();
+        return performance.getEntriesByType('resource').map((entry) => {
+            let key;
+            if (typeof entry.startTime === 'number' && Number.isFinite(entry.startTime)) {
+                key = JSON.stringify([entry.name, entry.startTime]);
+            } else {
+                const occurrence = occurrences.get(entry.name) || 0;
+                occurrences.set(entry.name, occurrence + 1);
+                key = JSON.stringify([entry.name, null, occurrence]);
+            }
+            return { entry, key };
+        });
+    };
+    const seenResourceKeys = new Set(
         !HAS_RESOURCE_OBSERVER && HAS_RESOURCE_TIMING
-            ? performance.getEntriesByType('resource').map((entry) => entry.name)
+            ? getResourceTimingEntries().map(({ key }) => key)
             : [],
     );
     const record = (label) => () => {
@@ -591,16 +611,16 @@ export const recordPageEffects = () => {
         entries.forEach((entry) => resources.push(`resource:${entry.name}`));
     };
     /**
-     * Records resource timing names which are new since the last read, so a
-     * repeated URL is not duplicated and a cleared buffer does not lose them.
+     * Records resource timing entries which are new since the last read, so a
+     * repeated read does not duplicate an entry, while a new load of the same URL is recorded.
      */
-    const recordResourceTimingNames = () => {
+    const recordResourceTimingEntries = () => {
         if (!HAS_RESOURCE_TIMING) {
             return;
         }
-        performance.getEntriesByType('resource').forEach((entry) => {
-            if (!seenResourceNames.has(entry.name)) {
-                seenResourceNames.add(entry.name);
+        getResourceTimingEntries().forEach(({ entry, key }) => {
+            if (!seenResourceKeys.has(key)) {
+                seenResourceKeys.add(key);
                 resources.push(`resource:${entry.name}`);
             }
         });
@@ -658,7 +678,7 @@ export const recordPageEffects = () => {
             if (resourceObserver) {
                 recordResources(resourceObserver.takeRecords());
             } else {
-                recordResourceTimingNames();
+                recordResourceTimingEntries();
             }
             const result = records.concat(resources);
             if (localStorage.length !== storageLengths[0] || sessionStorage.length !== storageLengths[1]) {

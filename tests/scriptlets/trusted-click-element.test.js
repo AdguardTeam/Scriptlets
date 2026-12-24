@@ -2693,7 +2693,32 @@ module(listenerModule, (hooks) => {
     });
 
     // eslint-disable-next-line max-len
-    testIf(hasEventTargetConstructor && hasAbortSignalOption, listenerModule, 'once and AbortSignal retain native listener lifetime', !hasEventTargetConstructor ? eventTargetSkipReason : abortSignalSkipReason, (assert) => {
+    testIf(hasEventTargetConstructor, listenerModule, 'once retains native listener lifetime', eventTargetSkipReason, (assert) => {
+        spoofClickEventsIsTrusted();
+        const target = new EventTarget();
+        let calls = 0;
+        const listener = () => { calls += 1; };
+        const dispatch = () => {
+            target.dispatchEvent(new Event('click'));
+        };
+        target.addEventListener('click', listener, { once: true });
+        dispatch();
+        dispatch();
+        assert.strictEqual(calls, 1, 'A once listener fires once');
+
+        target.addEventListener('click', listener, { once: true });
+        dispatch();
+        assert.strictEqual(calls, 2, 'A once listener can be registered again');
+        target.addEventListener('click', listener);
+        dispatch();
+        assert.strictEqual(calls, 3, 'The listener can be registered after a once listener');
+        target.removeEventListener('click', listener);
+        dispatch();
+        assert.strictEqual(calls, 3, 'The new registration is removable');
+    });
+
+    // eslint-disable-next-line max-len
+    testIf(hasEventTargetConstructor && hasAbortSignalOption, listenerModule, 'AbortSignal retains native listener lifetime', !hasEventTargetConstructor ? eventTargetSkipReason : abortSignalSkipReason, (assert) => {
         spoofClickEventsIsTrusted();
         const target = new EventTarget();
         const controller = new AbortController();
@@ -2702,27 +2727,23 @@ module(listenerModule, (hooks) => {
         const dispatch = () => {
             target.dispatchEvent(new Event('click'));
         };
-        target.addEventListener('click', listener, { once: true, signal: controller.signal });
-        dispatch();
-        dispatch();
-        assert.strictEqual(calls, 1, 'A once listener fires once');
-
         target.addEventListener('click', listener, { signal: controller.signal });
         dispatch();
-        assert.strictEqual(calls, 2, 'A once listener can be registered again');
+        assert.strictEqual(calls, 1, 'A listener with a signal fires');
+
         controller.abort();
         dispatch();
-        assert.strictEqual(calls, 2, 'Abort removes the registered wrapper');
+        assert.strictEqual(calls, 1, 'Abort removes the registered wrapper');
 
         target.addEventListener('click', listener, { signal: controller.signal });
         dispatch();
-        assert.strictEqual(calls, 2, 'An already aborted signal does not register a listener');
+        assert.strictEqual(calls, 1, 'An already aborted signal does not register a listener');
         target.addEventListener('click', listener);
         dispatch();
-        assert.strictEqual(calls, 3, 'The listener can be registered after signal cleanup');
+        assert.strictEqual(calls, 2, 'The listener can be registered after signal cleanup');
         target.removeEventListener('click', listener);
         dispatch();
-        assert.strictEqual(calls, 3, 'The new registration is removable');
+        assert.strictEqual(calls, 2, 'The new registration is removable');
     });
 
     test('scriptlet-generated clicks share one spoofed event and preserve receivers', (assert) => {

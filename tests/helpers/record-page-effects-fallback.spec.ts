@@ -7,6 +7,11 @@ import {
     vi,
 } from 'vitest';
 
+type ResourceTimingEntry = {
+    name: string;
+    startTime?: number;
+};
+
 const setDescriptor = (
     owner: object,
     property: string,
@@ -71,10 +76,8 @@ describe('recordPageEffects resource timing fallback', () => {
         }
     });
 
-    it('records new resource timing names without duplicates and survives a cleared buffer '
-        + 'when PerformanceObserver is unavailable', async () => {
+    const setupFallback = async (entries: ResourceTimingEntry[]) => {
         setDescriptor(window, 'PerformanceObserver', { writable: true, value: undefined });
-        const entries: Array<{ name: string }> = [];
         const getEntriesByType = vi.fn((type: string) => (
             type === 'resource' ? [...entries] : []
         ));
@@ -87,32 +90,63 @@ describe('recordPageEffects resource timing fallback', () => {
             writable: true,
             value: clearResourceTimings,
         });
-
         const helpers = await import('../helpers');
-        expect(helpers.HAS_RESOURCE_OBSERVER).toBe(false);
-        expect(helpers.HAS_RESOURCE_TIMING).toBe(true);
+        return { clearResourceTimings, helpers };
+    };
 
+    it('records new resource timing entries without duplicates and survives a cleared buffer '
+        + 'when PerformanceObserver is unavailable', async () => {
         const urlBefore = 'https://example.com/before.js';
         const urlOne = 'https://example.com/one.js';
         const urlTwo = 'https://example.com/two.js';
-        entries.push({ name: urlBefore }, { name: urlBefore });
+        const entries: ResourceTimingEntry[] = [{ name: urlBefore }, { name: urlBefore }];
+        const { clearResourceTimings, helpers } = await setupFallback(entries);
+        expect(helpers.HAS_RESOURCE_OBSERVER).toBe(false);
+        expect(helpers.HAS_RESOURCE_TIMING).toBe(true);
+
         const recorder = helpers.recordPageEffects();
         expect(recorder.getRecords()).toEqual([]);
 
         entries.push({ name: urlOne }, { name: urlOne });
-        expect(recorder.getRecords()).toEqual([`resource:${urlOne}`]);
-        expect(recorder.getRecords()).toEqual([`resource:${urlOne}`]);
+        expect(recorder.getRecords()).toEqual([`resource:${urlOne}`, `resource:${urlOne}`]);
+        expect(recorder.getRecords()).toEqual([`resource:${urlOne}`, `resource:${urlOne}`]);
 
         entries.length = 0;
-        expect(recorder.getRecords()).toEqual([`resource:${urlOne}`]);
+        expect(recorder.getRecords()).toEqual([`resource:${urlOne}`, `resource:${urlOne}`]);
 
         entries.push({ name: urlTwo });
         expect(recorder.getRecords()).toEqual([
+            `resource:${urlOne}`,
             `resource:${urlOne}`,
             `resource:${urlTwo}`,
         ]);
         recorder.stop();
         expect(clearResourceTimings).not.toHaveBeenCalled();
+    });
+
+    it('records a URL from the buffer before recording when it is loaded again', async () => {
+        const url = 'https://example.com/repeated.js';
+        const entries: ResourceTimingEntry[] = [{ name: url, startTime: 1 }];
+        const { helpers } = await setupFallback(entries);
+        const recorder = helpers.recordPageEffects();
+        expect(recorder.getRecords()).toEqual([]);
+
+        entries.push({ name: url, startTime: 2 });
+        expect(recorder.getRecords()).toEqual([`resource:${url}`]);
+        expect(recorder.getRecords()).toEqual([`resource:${url}`]);
+        recorder.stop();
+    });
+
+    it('records each load of the same URL after recording starts', async () => {
+        const url = 'https://example.com/multiple.js';
+        const entries: ResourceTimingEntry[] = [];
+        const { helpers } = await setupFallback(entries);
+        const recorder = helpers.recordPageEffects();
+
+        entries.push({ name: url, startTime: 10 }, { name: url, startTime: 20 });
+        expect(recorder.getRecords()).toEqual([`resource:${url}`, `resource:${url}`]);
+        expect(recorder.getRecords()).toEqual([`resource:${url}`, `resource:${url}`]);
+        recorder.stop();
     });
 
     it('does not create a resource observer or touch resource timing when neither API is available', async () => {
