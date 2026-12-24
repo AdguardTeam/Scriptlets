@@ -186,6 +186,23 @@ const buildPageUrl = (baseUrl: string, fileName: string): string => {
 };
 
 /**
+ * Returns whether an error is an exception of script evaluation in the page,
+ * e.g. a scriptlet which changed globals of the page. The page remains usable
+ * and its reporter cannot be read, so this is not a lost session.
+ *
+ * @param caught Thrown error.
+ * @returns Whether the error is a script evaluation exception.
+ */
+const isEvaluationException = (caught: unknown): boolean => {
+    if (caught instanceof error.JavascriptError) {
+        return true;
+    }
+    const message = getErrorMessage(caught);
+    return message.includes('Runtime.evaluate threw exception')
+        || message.toLowerCase().includes('evaluate failed');
+};
+
+/**
  * Runs one QUnit page on the remote browser and aggregates its result.
  *
  * @param driver Selenium driver.
@@ -349,6 +366,16 @@ export const runTarget = async (
                                     + `${consecutiveTimeouts} consecutive page timeouts`,
                                 );
                             }
+                            continue;
+                        }
+                        if (isEvaluationException(caught)) {
+                            const errorMessage = getErrorMessage(caught);
+                            pages[index] = {
+                                ...createNotRunPage(fileName),
+                                status: STATUS.FAILED,
+                                error: `Malformed reporter result for ${fileName}: ${errorMessage}`,
+                            };
+                            consecutiveTimeouts = 0;
                             continue;
                         }
                         pages[index] = {

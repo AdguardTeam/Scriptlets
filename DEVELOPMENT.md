@@ -132,9 +132,11 @@ secrets skip the run with a warning.
 - A target usually gets the worst status of its pages in this order:
   `not-run > infra > timeout > failed > skipped > passed`. A target with at
   least one `not-run` page is `not-run`, even when most pages finished.
-  Teardown errors or an empty test file list force the target status to
-  `failed`. `target.error` is set only for non-accepted targets; passed and
-  skipped targets have `error: null`.
+  Teardown errors after the pages finish or an empty test file list force the
+  target status to `failed`. When an attempt error and a teardown error occur
+  together, the target keeps the worst status of its pages and `target.error`
+  contains both errors. `target.error` is set only for non-accepted targets;
+  passed and skipped targets have `error: null`.
 - Failed, timed-out and skipped pages do not stop the target and are not
   retried. An infra error stops the remaining pages as `not-run`. The target
   retries from the first unfinished (`not-run` or `infra`) page only for a
@@ -150,10 +152,12 @@ secrets skip the run with a warning.
   targets and pages.
 - `error` is set only for failures of the run itself, e.g. the tunnel, the
   cleanup or the watchdog. Page and target errors are stored in
-  `pages[].error` and `target.error`; without `--allow-failures` the report does
-  not duplicate them. With `--allow-failures`, a failed run writes the report
-  and returns it. Without this flag, a run-level error is still saved in the
-  report before the run throws.
+  `pages[].error` and `target.error`; when only pages or targets fail, the
+  run-level error is not set, and without `--allow-failures` the report does
+  not duplicate them. If cleanup or the watchdog also fails, `error` contains
+  the combined error together with the primary error. With `--allow-failures`,
+  a failed run writes the report and returns it. Without this flag, a run-level
+  error is still saved in the report before the run throws.
 
 ## Available Commands
 

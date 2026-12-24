@@ -1216,6 +1216,55 @@ describe('BrowserStack runner', () => {
         expect(session.close).toHaveBeenCalledTimes(1);
     });
 
+    it('marks an evaluate exception as a failed unreadable reporter and continues', async () => {
+        const evaluateErrors = [
+            new error.JavascriptError('Runtime.evaluate threw exception: ReferenceError: abort'),
+            new Error('unknown error: Runtime.evaluate threw exception: ReferenceError: abort'),
+            new Error('evaluate failed: poisoned global'),
+        ];
+        for (let i = 0; i < evaluateErrors.length; i += 1) {
+            const evaluateError = evaluateErrors[i];
+            const fake = createFakeDriver({
+                onReadReporter: (fileName) => {
+                    if (fileName === 'a.html') {
+                        throw evaluateError;
+                    }
+                    return passedReporter();
+                },
+            });
+            const session = createFakeSession(fake);
+            const createDriver = vi.fn(async () => session);
+
+            // eslint-disable-next-line no-await-in-loop
+            const result = await runTarget(
+                target,
+                ['a.html', 'b.html'],
+                'http://127.0.0.1:1234',
+                createDriver,
+            );
+
+            expect(result.status).toBe(STATUS.FAILED);
+            expect(result.attempts).toBe(1);
+            expect(result.pages[0]).toEqual({
+                fileName: 'a.html',
+                status: STATUS.FAILED,
+                modules: [],
+                tests: {},
+                summary: zeroTestSummary,
+                skipReason: null,
+                error: expect.stringMatching(/Malformed reporter result for a\.html/),
+            });
+            expect(result.pages[0].error).toContain(evaluateError.message);
+            expect(result.pages[1].status).toBe(STATUS.PASSED);
+            expect(fake.getCalls).toEqual([
+                'http://127.0.0.1:1234/a.html',
+                'http://127.0.0.1:1234/b.html',
+            ]);
+            expect(createDriver).toHaveBeenCalledTimes(1);
+            expect(session.close).toHaveBeenCalledTimes(1);
+        }
+    });
+
     it('reports a teardown failure after a failed page without retrying', async () => {
         const fake = createFakeDriver({
             onReadReporter: () => failedReporter(STATUS.FAILED),
@@ -1266,6 +1315,46 @@ describe('BrowserStack runner', () => {
         expect(result.pages[0].error).toBe('load failed');
         expect(createDriver).toHaveBeenCalledTimes(1);
         expect(session.close).toHaveBeenCalledTimes(1);
+    });
+
+    it('retries a lost session even when teardown also fails', async () => {
+        const firstFake = createFakeDriver({
+            sessionId: 'session-1',
+            onReadReporter: (fileName) => {
+                if (fileName === 'a.html') {
+                    throw new error.NoSuchSessionError('lost session');
+                }
+                return passedReporter();
+            },
+        });
+        const secondFake = createFakeDriver({ sessionId: 'session-2' });
+        const firstSession = createFakeSession(firstFake);
+        firstSession.close.mockRejectedValueOnce(new Error('quit failed'));
+        const secondSession = createFakeSession(secondFake);
+        const sessions = [firstSession, secondSession];
+        const createDriver = vi.fn(async () => {
+            const next = sessions.shift();
+            if (!next) {
+                throw new Error('unexpected session');
+            }
+            return next;
+        });
+
+        const result = await runTarget(
+            target,
+            ['a.html'],
+            'http://127.0.0.1:1234',
+            createDriver,
+        );
+
+        expect(result.status).toBe(STATUS.PASSED);
+        expect(result.error).toBeNull();
+        expect(result.attempts).toBe(2);
+        expect(result.sessionIds).toEqual(['session-1', 'session-2']);
+        expect(result.pages[0].status).toBe(STATUS.PASSED);
+        expect(createDriver).toHaveBeenCalledTimes(2);
+        expect(firstSession.close).toHaveBeenCalledTimes(1);
+        expect(secondSession.close).toHaveBeenCalledTimes(1);
     });
 
     it('leaves the running and unreached pages not-run when the run is shut down', async () => {

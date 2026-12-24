@@ -488,10 +488,11 @@ export const executeRun = async (options: RunOptions): Promise<RunReport | null>
                 runError = new AggregateError(entries, 'BrowserStack cleanup failed');
             }
         }
-    } else if (primaryError !== undefined) {
-        runError = primaryError;
-    } else if (watchdogFailure !== null) {
-        runError = watchdogFailure;
+    } else if (primaryErrors.length === 1) {
+        const [onlyError] = primaryErrors;
+        runError = onlyError;
+    } else if (primaryErrors.length > 1) {
+        runError = new AggregateError(primaryErrors, 'BrowserStack run failed');
     } else {
         runError = undefined;
     }

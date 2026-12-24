@@ -66,6 +66,21 @@ describe('BrowserStack scheduler', () => {
         expect(operation).toHaveBeenCalledTimes(2);
     });
 
+    it('classifies an AggregateError by its primary attempt error', () => {
+        const lostSession = new error.NoSuchSessionError('lost session');
+        const retryable = new AggregateError(
+            [lostSession, new Error('quit failed')],
+            'session failed and teardown failed',
+        );
+        const timeout = new AggregateError(
+            [new error.TimeoutError('page timed out'), new Error('quit failed')],
+            'page timed out and teardown failed',
+        );
+        expect(isRetryableBrowserStackError(retryable)).toBe(true);
+        expect(isRetryableBrowserStackError(timeout)).toBe(false);
+        expect(isRetryableBrowserStackError(new AggregateError([], 'empty'))).toBe(false);
+    });
+
     it('delays retries when the BrowserStack session limit is busy', async () => {
         const busy = new Error(
             'All parallel tests are currently in use, including the queued tests.',

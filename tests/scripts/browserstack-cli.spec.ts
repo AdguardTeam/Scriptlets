@@ -499,7 +499,19 @@ describe('BrowserStack smoke CLI', () => {
         expect(exit).toHaveBeenCalledWith(1);
 
         rejectStart(new Error('start aborted'));
-        await expect(runPromise).rejects.toThrow(/start aborted/);
+        let caught: unknown;
+        try {
+            await runPromise;
+        } catch (error) {
+            caught = error;
+        }
+        expect(caught).toBeInstanceOf(AggregateError);
+        const aggregate = caught as AggregateError;
+        expect(aggregate.errors).toHaveLength(2);
+        expect((aggregate.errors[0] as Error).message).toBe('start aborted');
+        expect((aggregate.errors[1] as Error).message).toMatch(
+            /BrowserStack watchdog expired after 30 minutes/,
+        );
     });
 
     it('writes smoke timeout files and the named JSON report', async () => {
@@ -1078,6 +1090,47 @@ describe('BrowserStack smoke CLI', () => {
         );
         expect(parsed.error).toMatch(/BrowserStack watchdog expired after 30 minutes/);
         expect(parsed.error).toMatch(/cleanup failed during watchdog/);
+    });
+
+    it('keeps the watchdog and primary errors when cleanup succeeds', async () => {
+        vi.spyOn(console, 'log').mockImplementation(() => undefined);
+        let onTimeout: (() => Promise<void> | void) | null = null;
+        vi.mocked(startWatchdog).mockImplementationOnce((_minutes, callback) => {
+            onTimeout = callback;
+            return vi.fn();
+        });
+        vi.mocked(runTargets).mockImplementation(createRunTargetsMock(STATUS.FAILED));
+        vi.mocked(cleanupResources).mockImplementationOnce(async () => {
+            if (onTimeout) {
+                await onTimeout();
+            }
+        });
+        const outputDir = makeTempDir();
+
+        let caught: unknown;
+        try {
+            await executeRun({
+                mode: RUN_MODE.SMOKE,
+                concurrency: 1,
+                outputDir,
+            });
+        } catch (error) {
+            caught = error;
+        }
+
+        expect(caught).toBeInstanceOf(AggregateError);
+        const aggregate = caught as AggregateError;
+        expect(aggregate.errors).toHaveLength(2);
+        expect((aggregate.errors[0] as Error).message).toMatch(/BrowserStack run failed/);
+        expect((aggregate.errors[1] as Error).message).toMatch(
+            /BrowserStack watchdog expired after 30 minutes/,
+        );
+        expect(writeRunReport).toHaveBeenCalledTimes(2);
+        const parsed = JSON.parse(
+            fs.readFileSync(path.join(outputDir, SMOKE_REPORT_FILE), 'utf8'),
+        );
+        expect(parsed.error).toMatch(/BrowserStack run failed/);
+        expect(parsed.error).toMatch(/BrowserStack watchdog expired after 30 minutes/);
     });
 
     it('registers signal handlers during the run and removes them on finish', async () => {

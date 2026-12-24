@@ -98,7 +98,10 @@ export const isBrowserStackSessionBusyError = (candidate: unknown): boolean => {
  * @returns Delay in milliseconds.
  */
 export const getRetryDelayMs = (candidate: unknown, attempt: number): number => {
-    if (!isBrowserStackSessionBusyError(candidate)) {
+    const primaryError = candidate instanceof AggregateError && candidate.errors.length > 0
+        ? candidate.errors[0]
+        : candidate;
+    if (!isBrowserStackSessionBusyError(primaryError)) {
         return 0;
     }
     return SESSION_BUSY_RETRY_DELAY_MS * attempt;
@@ -124,6 +127,10 @@ const RETRYABLE_CODES = new Set([
  * @returns Whether the operation may be retried.
  */
 export const isRetryableBrowserStackError = (candidate: unknown): boolean => {
+    if (candidate instanceof AggregateError) {
+        return candidate.errors.length > 0
+            && isRetryableBrowserStackError(candidate.errors[0]);
+    }
     if (
         candidate instanceof error.TimeoutError
         || candidate instanceof BrowserStackShutdownError

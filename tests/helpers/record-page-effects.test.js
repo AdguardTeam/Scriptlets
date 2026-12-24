@@ -77,15 +77,17 @@ test('Records requests, cookies, storage items and elements, and restores the pa
 
 const testTitle = 'Records a loaded resource, also after the buffer of the resource timing is cleared';
 const callback = async (assert) => {
-    const nativeFetch = window.fetch;
+    const NativeImage = window.Image;
     const recorder = recordPageEffects();
     try {
         // e.g. by the page
         performance.clearResourceTimings();
         const url = new URL(`./styles.css?record-page-effects=${Date.now()}`, window.location.href).href;
-        await (await nativeFetch(url)).text();
+        // A native Image produces a resource timing entry also where fetch() does not.
+        const image = new NativeImage();
+        image.src = url;
         let records = recorder.getRecords();
-        // the entry of the resource timing may be added after the body is read
+        // the entry of the resource timing may be added after the load starts
         for (let i = 0; i < 50 && records.length === 0; i += 1) {
             // eslint-disable-next-line no-await-in-loop
             await new Promise((resolve) => {

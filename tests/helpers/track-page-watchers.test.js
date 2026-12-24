@@ -27,32 +27,24 @@ const throwsOnInvalidListener = (() => {
 })();
 
 const throwsOnNonWritableWrite = (() => {
-    const property = '__trackPageWatchersReadonlyProbe';
+    const descriptor = Object.getOwnPropertyDescriptor(window, 'MutationObserver');
+    if (!descriptor) {
+        return false;
+    }
     let throws = false;
     try {
-        const descriptor = Object.getOwnPropertyDescriptor(window, property);
+        Object.defineProperty(window, 'MutationObserver', { ...descriptor, writable: false });
         try {
-            Object.defineProperty(window, property, {
-                configurable: true,
-                writable: false,
-                value: 0,
-            });
-            try {
-                (function assignReadonlyProperty() {
-                    window[property] = 1;
-                }());
-            } catch (e) {
-                throws = e instanceof TypeError;
-            }
-        } finally {
-            if (descriptor) {
-                Object.defineProperty(window, property, descriptor);
-            } else {
-                delete window[property];
-            }
+            (function assignReadonlyMutationObserver() {
+                window.MutationObserver = function MutationObserver() {};
+            }());
+        } catch (e) {
+            throws = e instanceof TypeError;
         }
     } catch (e) {
         throws = false;
+    } finally {
+        Object.defineProperty(window, 'MutationObserver', descriptor);
     }
     return throws;
 })();
