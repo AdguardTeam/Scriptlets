@@ -1,10 +1,5 @@
 function clickToLoad() {
-    const QUESTION_MARK = '?';
-    const AMPERSAND = '&';
-    const SEARCH_PARAMS_DIVIDER = '=';
-
-    // simple 'origin' parameter name can appear in urls very often
-    // so we rather need more unique one
+    // The prefix is needed because sites often have a plain `origin` parameter in their URLs.
     const ORIGIN_URL_PARAM = '__origin';
     const EXT_UNBLOCK_PARAM = '__unblock';
     const CL_UNBLOCK_PARAM = '__adg_unblock_token';
@@ -12,66 +7,35 @@ function clickToLoad() {
     const BLOCKING_RULE_PARAM = '__adg_blocking_rule';
 
     const CLICK_EVENT = 'click';
-    const CL_FORCE_EVENT = 'force';
 
-    const neededParams = [
-        ORIGIN_URL_PARAM,
-        EXT_UNBLOCK_PARAM,
-        CL_UNBLOCK_PARAM,
-        BLOCKING_RULE_PARAM,
-    ];
+    const params = new URLSearchParams(window.location.search);
+    const clUnblockToken = params.get(CL_UNBLOCK_PARAM);
+    const extUnblockToken = params.get(EXT_UNBLOCK_PARAM);
+    // CoreLibs appends its own value last, the original URL may have the same parameter.
+    const blockingRule = params.getAll(BLOCKING_RULE_PARAM).pop();
 
     /**
-     * Parses search query url string to params object.
+     * CoreLibs adds parameters to the original URL. MV2 passes it as a separate parameter.
+     * The URL is not trusted, so only absolute HTTP(S) URLs are allowed: navigation to other schemes
+     * may run code in the origin of this page.
      *
-     * Some browsers does not support URL.searchParams.get()
-     * but we need script run with no error
-     * because frame will be shown anyway if click2load redirect rule used
-     *
-     * @param {string} rawQueryStr
-     * @returns {object} key is parameter name and value is parameter value
+     * @returns {URL|null} The original URL, or null if it is not allowed or there is no unblock token.
      */
-    const parseSearchParam = (rawQueryStr) => {
-        const res = {};
-        const pattern = /([^&=]+)=([^&]*)/g;
-        let matchedData;
-        let queryStr = rawQueryStr.substring(1);
-        // eslint-disable-next-line no-cond-assign
-        while (matchedData = pattern.exec(queryStr)) {
-            if (neededParams.includes(matchedData[1])) {
-                // destructuring will not work because of babel
-                // eslint-disable-next-line prefer-destructuring
-                res[matchedData[1]] = matchedData[2];
-            }
-            queryStr = queryStr.substring(matchedData[0]);
+    const getOriginUrl = () => {
+        if (!clUnblockToken && !extUnblockToken) {
+            return null;
         }
-        return res;
+        try {
+            const url = new URL(clUnblockToken ? window.location.href : params.get(ORIGIN_URL_PARAM));
+            return url.protocol === 'http:' || url.protocol === 'https:' ? url : null;
+        } catch {
+            return null;
+        }
     };
-
-    const paramsData = parseSearchParam(window.location.search);
-    const getParamByKey = (key) => {
-        return paramsData[key] || '';
-    };
-    const extUnblockToken = getParamByKey(EXT_UNBLOCK_PARAM);
-    const clUnblockToken = getParamByKey(CL_UNBLOCK_PARAM);
-    const blockingRule = getParamByKey(BLOCKING_RULE_PARAM);
-
-    const originUrl = clUnblockToken
-        // corelibs redirects to origin url with extra params
-        // and do not pass origin url in '__origin' param
-        ? window.location.href
-        : decodeURIComponent(getParamByKey(ORIGIN_URL_PARAM));
 
     const clickTitleElem = document.getElementById('clickToLoadTitle');
     const clickSubtitleElem = document.getElementById('clickToLoadSubtitle');
     const clickButtonElem = document.getElementById('clickToLoadLink');
-
-    const originUrlToDisplay = clUnblockToken
-        ? originUrl.replace(/[&?]__adg_unblock_token=.*/, '')
-        : originUrl;
-    clickSubtitleElem.textContent = originUrlToDisplay;
-    clickButtonElem.href = originUrlToDisplay;
-    clickButtonElem.title = originUrlToDisplay;
 
     // translations for our languages
     const translationsData = {
@@ -147,51 +111,33 @@ function clickToLoad() {
     const translations = getTranslations();
 
     clickTitleElem.textContent = translations.title;
+    const originUrl = getOriginUrl();
+    if (!originUrl) {
+        clickButtonElem.remove();
+        return;
+    }
+
+    const displayUrl = new URL(originUrl.href);
+    if (clUnblockToken) {
+        // Strip the CoreLibs suffix without re-encoding the original query.
+        const parts = displayUrl.search.split('&');
+        const tokenIndex = parts.findIndex((part) => new URLSearchParams(part).has(CL_UNBLOCK_PARAM));
+        displayUrl.search = parts.slice(0, tokenIndex).join('&');
+    }
+    clickSubtitleElem.textContent = displayUrl.href;
+    clickButtonElem.href = displayUrl.href;
+    clickButtonElem.title = displayUrl.href;
     clickButtonElem.textContent = translations.button;
 
-    /**
-     * Prepares frame url to replace on button click
-     *
-     * @param {string} originUrl passed origin frame url
-     * @param {string} unblockTokenName param name for further validation
-     * @param {string} unblockTokenValue param value for further validation
-     * @returns {string}
-     */
-    const getReplaceUrl = (originUrl, unblockTokenName, unblockTokenValue) => {
-        // check whether frameURL already has '?'
-        const questionMarkIndex = originUrl.indexOf(QUESTION_MARK);
-        let divider = questionMarkIndex > -1
-            ? AMPERSAND
-            : QUESTION_MARK;
-        if (originUrl.substring(questionMarkIndex).length === 1) {
-            // no divider needed for url with question mark && without search params
-            divider = '';
-        }
-        // eslint-disable-next-line max-len
-        return `${originUrl}${divider}${unblockTokenName}${SEARCH_PARAMS_DIVIDER}${unblockTokenValue}`;
-    };
+    // The URL of a CoreLibs page already contains the unblock token, so only the flag is added to it.
+    const unblockParam = clUnblockToken
+        ? `${CL_SPECIFIC_UNBLOCK_PARAM}=1`
+        : `${EXT_UNBLOCK_PARAM}=${encodeURIComponent(extUnblockToken)}`;
+    const unblockUrl = new URL(originUrl.href);
+    unblockUrl.search += `${unblockUrl.search ? '&' : ''}${unblockParam}`;
 
-    /**
-     * Runs on button click for extension
-     */
-    const extRun = () => {
-        const replaceUrl = getReplaceUrl(originUrl, EXT_UNBLOCK_PARAM, extUnblockToken);
-        window.location.replace(replaceUrl);
-    };
-
-    /**
-     * Runs on button click for corelibs
-     */
-    const clRun = () => {
-        // corelibs originUrl already have randomly generated token in it
-        // still one specific unblock token has to be returned
-        const CL_SPECIFIC_UNBLOCK_VALUE = 1;
-        const replaceUrl = getReplaceUrl(
-            originUrl,
-            CL_SPECIFIC_UNBLOCK_PARAM,
-            CL_SPECIFIC_UNBLOCK_VALUE,
-        );
-        window.location.replace(replaceUrl);
+    const loadContent = () => {
+        window.location.replace(unblockUrl.href);
     };
 
     clickButtonElem.addEventListener(CLICK_EVENT, (e) => {
@@ -200,19 +146,9 @@ function clickToLoad() {
             return;
         }
 
-        if (extUnblockToken) {
-            extRun();
-        } else if (clUnblockToken) {
-            clRun();
-        }
-
         e.preventDefault();
         e.stopPropagation();
-    });
-
-    // custom listener for corelibs force click without e.isTrusted checking
-    clickButtonElem.addEventListener(CL_FORCE_EVENT, () => {
-        clRun();
+        loadContent();
     });
 
     /**
@@ -242,11 +178,8 @@ function clickToLoad() {
     // click through immediately for corelibs
     // if blockingRule passed and there is "frame" type in rule but webpage is not a frame
     // AG-10697, paragraph 4.1
-    if (clUnblockToken
-        && blockingRule
-        && hasFrameModifier(blockingRule)
-        && !isInsideFrame()) {
-        clickButtonElem.dispatchEvent(CL_FORCE_EVENT);
+    if (clUnblockToken && blockingRule && hasFrameModifier(blockingRule) && !isInsideFrame()) {
+        loadContent();
     }
 }
 

@@ -34,3 +34,4 @@ import './chartbeat.test';
 import './wurfl.test';
 import './piano-analytics.test';
 import './jad.test';
+import './click2load.test';
