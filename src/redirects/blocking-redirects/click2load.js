@@ -1,4 +1,5 @@
 function clickToLoad() {
+    // The prefix is needed because sites often have a plain `origin` parameter in their URLs.
     const ORIGIN_URL_PARAM = '__origin';
     const EXT_UNBLOCK_PARAM = '__unblock';
     const CL_UNBLOCK_PARAM = '__adg_unblock_token';
@@ -6,18 +7,19 @@ function clickToLoad() {
     const BLOCKING_RULE_PARAM = '__adg_blocking_rule';
 
     const CLICK_EVENT = 'click';
-    const CL_FORCE_EVENT = 'force';
 
     const params = new URLSearchParams(window.location.search);
     const clUnblockToken = params.get(CL_UNBLOCK_PARAM);
     const extUnblockToken = params.get(EXT_UNBLOCK_PARAM);
-    const blockingRule = params.get(BLOCKING_RULE_PARAM);
+    // CoreLibs appends its own value last, the original URL may have the same parameter.
+    const blockingRule = params.getAll(BLOCKING_RULE_PARAM).pop();
 
     /**
      * CoreLibs adds parameters to the original URL. MV2 passes it as a separate parameter.
-     * Only absolute HTTP(S) URLs can be used for the link and navigation.
+     * The URL is not trusted, so only absolute HTTP(S) URLs are allowed: navigation to other schemes
+     * may run code in the origin of this page.
      *
-     * @returns {URL|null} The validated destination, or null if the content cannot be loaded.
+     * @returns {URL|null} The original URL, or null if it is not allowed or there is no unblock token.
      */
     const getOriginUrl = () => {
         if (!clUnblockToken && !extUnblockToken) {
@@ -118,7 +120,7 @@ function clickToLoad() {
     const displayUrl = new URL(originUrl.href);
     if (clUnblockToken) {
         // Strip the CoreLibs suffix without re-encoding the original query.
-        const parts = displayUrl.search.slice(1).split('&');
+        const parts = displayUrl.search.split('&');
         const tokenIndex = parts.findIndex((part) => new URLSearchParams(part).has(CL_UNBLOCK_PARAM));
         displayUrl.search = parts.slice(0, tokenIndex).join('&');
     }
@@ -127,13 +129,15 @@ function clickToLoad() {
     clickButtonElem.title = displayUrl.href;
     clickButtonElem.textContent = translations.button;
 
+    // The URL of a CoreLibs page already contains the unblock token, so only the flag is added to it.
     const unblockParam = clUnblockToken
         ? `${CL_SPECIFIC_UNBLOCK_PARAM}=1`
         : `${EXT_UNBLOCK_PARAM}=${encodeURIComponent(extUnblockToken)}`;
-    originUrl.search += `${originUrl.search ? '&' : ''}${unblockParam}`;
+    const unblockUrl = new URL(originUrl.href);
+    unblockUrl.search += `${unblockUrl.search ? '&' : ''}${unblockParam}`;
 
     const loadContent = () => {
-        window.location.replace(originUrl.href);
+        window.location.replace(unblockUrl.href);
     };
 
     clickButtonElem.addEventListener(CLICK_EVENT, (e) => {
@@ -146,11 +150,6 @@ function clickToLoad() {
         e.stopPropagation();
         loadContent();
     });
-
-    if (!clUnblockToken) {
-        return;
-    }
-    clickButtonElem.addEventListener(CL_FORCE_EVENT, loadContent);
 
     /**
      * Checks whether the rule has 'frame' or 'subdocument' modifier
@@ -179,8 +178,8 @@ function clickToLoad() {
     // click through immediately for corelibs
     // if blockingRule passed and there is "frame" type in rule but webpage is not a frame
     // AG-10697, paragraph 4.1
-    if (blockingRule && hasFrameModifier(blockingRule) && !isInsideFrame()) {
-        clickButtonElem.dispatchEvent(new Event(CL_FORCE_EVENT));
+    if (clUnblockToken && blockingRule && hasFrameModifier(blockingRule) && !isInsideFrame()) {
+        loadContent();
     }
 }
 

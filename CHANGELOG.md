@@ -42,6 +42,9 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
   of slots, destroys only those slots, so the other slots of the page can still be displayed.
 - Event listeners of the page are all called by `googletagservices-gpt` redirect resource and scriptlet,
   also after one of them throws.
+- In AdGuard apps, `click2load.html` opens the content at once when a page blocked by a rule
+  with the `$frame` or `$subdocument` modifier is opened outside a frame.
+- The “Click to load” button in `click2load.html` works for URLs with a fragment.
 
 ### Security
 

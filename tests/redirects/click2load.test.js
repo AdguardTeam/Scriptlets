@@ -31,9 +31,11 @@ const runRedirect = (href, inFrame = true) => {
 
     // A programmatic DOM click is untrusted. Deliver the user click to the registered listener directly.
     const listen = sinon.spy(link, 'addEventListener');
-    const click = () => {
-        const event = { isTrusted: true, preventDefault() {}, stopPropagation() {} };
+    const click = (isTrusted = true) => {
+        const preventDefault = sinon.spy();
+        const event = { isTrusted, preventDefault, stopPropagation() {} };
         listen.withArgs('click').getCalls().forEach(({ args }) => args[1](event));
+        return preventDefault;
     };
     const run = evalWrapper(`(function (window, document) { ${doc.querySelector('script').textContent}\n})`);
     run(frame, doc);
@@ -57,19 +59,31 @@ test('MV2 loads HTTP and HTTPS content and preserves the original query', (asser
     ];
     cases.forEach(([origin, expected]) => {
         const { link, replace, click } = runRedirect(extensionUrl(origin));
-        assert.strictEqual(link.href, origin);
-        assert.ok(replace.notCalled);
-        click();
-        assert.ok(replace.calledOnceWithExactly(expected));
+        assert.strictEqual(link.href, origin, origin);
+        click(false);
+        assert.ok(replace.notCalled, origin);
+        const preventDefault = click();
+        assert.ok(preventDefault.calledOnce, origin);
+        assert.deepEqual(replace.args, [[expected]], origin);
     });
 });
 
 test('Missing, invalid and non-web destinations have no link or navigation', (assert) => {
-    ['', '/video', 'https://', 'ftp://example.org/video', 'about:blank'].forEach((origin) => {
+    const origins = [
+        '',
+        '/video',
+        'https://',
+        'ftp://example.org/video',
+        'about:blank',
+        'data:text/html,x',
+        // eslint-disable-next-line no-script-url
+        'javascript:void(0)',
+    ];
+    origins.forEach((origin) => {
         const { link, replace, click } = runRedirect(extensionUrl(origin));
+        assert.notOk(link.isConnected, origin);
         assert.notOk(link.hasAttribute('href'), origin);
         click();
-        link.dispatchEvent(new Event('force'));
         assert.ok(replace.notCalled, origin);
     });
 });
@@ -82,9 +96,16 @@ test('A valid destination without an unblock token stays blocked', (assert) => {
     assert.ok(replace.notCalled);
 });
 
+test('MV2 waits for a click outside a frame', (assert) => {
+    const href = `${extensionUrl('https://example.org/video')}&__adg_blocking_rule=%24frame`;
+    const { replace } = runRedirect(href, false);
+    assert.ok(replace.notCalled);
+});
+
 test('CoreLibs recognizes encoded parameter names and keeps its metadata out of the link', (assert) => {
-    const origin = 'https://example.org/video?q=a%20b+c';
-    const href = `${origin}&__adg%5Funblock_token=token&__adg_blocking_rule=%24frame`;
+    const origin = 'https://example.org/video?q=a%20b+c&play=1';
+    const mv2Params = '__unblock=x&__origin=https%3A%2F%2Fexample.com%2F';
+    const href = `${origin}&__adg%5Funblock_token=token&__adg_blocking_rule=%24frame&${mv2Params}`;
     const { link, replace, click } = runRedirect(href);
     assert.strictEqual(link.href, origin);
     assert.ok(replace.notCalled);
@@ -92,8 +113,20 @@ test('CoreLibs recognizes encoded parameter names and keeps its metadata out of 
     assert.ok(replace.calledOnceWithExactly(`${href}&__adg_unblock=1`));
 });
 
+test('CoreLibs keeps a question mark at the start of the original query', (assert) => {
+    const origin = 'https://example.org/video??play=1';
+    const { link } = runRedirect(`${origin}&__adg_unblock_token=token&__adg_blocking_rule=%24frame`);
+    assert.strictEqual(link.href, origin);
+});
+
 test('CoreLibs decodes a frame rule before continuing outside a frame', (assert) => {
     const href = 'https://example.org/video?__adg_unblock_token=token&__adg_blocking_rule=%24subdocument';
     const { replace } = runRedirect(href, false);
     assert.ok(replace.calledOnceWithExactly(`${href}&__adg_unblock=1`));
+});
+
+test('CoreLibs uses its own blocking rule and not the one from the original URL', (assert) => {
+    const origin = 'https://example.org/video?__adg%5Fblocking_rule=%24frame';
+    const { replace } = runRedirect(`${origin}&__adg_unblock_token=token&__adg_blocking_rule=%24script`, false);
+    assert.ok(replace.notCalled);
 });
