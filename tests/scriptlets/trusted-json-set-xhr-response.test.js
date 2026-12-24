@@ -9,6 +9,8 @@ import {
     sleep,
     getLogs,
     skipTest,
+    IS_PROXY_SUPPORTED,
+    PROXY_SKIP_REASON,
 } from '../helpers';
 
 const { test, module } = QUnit;
@@ -76,7 +78,7 @@ const sendAndWaitForLoad = (xhr) => {
     return loaded;
 };
 
-const isSupported = typeof Proxy !== 'undefined';
+const isSupported = IS_PROXY_SUPPORTED;
 
 if (isSupported) {
     test('sets an existing property in xhr json response', async (assert) => {
@@ -947,5 +949,5 @@ if (isSupported) {
         assert.strictEqual(window.hit, undefined, 'hit should not fire');
     });
 } else {
-    skipTest(name, 'unsupported', 'Proxy is not supported');
+    skipTest(name, 'unsupported', PROXY_SKIP_REASON);
 }

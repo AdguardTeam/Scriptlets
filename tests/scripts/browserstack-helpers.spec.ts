@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { BROWSERSTACK_TARGETS } from '../../tools/browserstack/config';
 import { STATUS } from '../../tools/browserstack/constants';
-import { createFailedTargetReport, getErrorMessage } from '../../tools/browserstack/helpers';
+import { createNotRunTargetReport, getErrorMessage } from '../../tools/browserstack/helpers';
 
 describe('BrowserStack helpers', () => {
     it('formats errors including nested AggregateErrors', () => {
@@ -29,9 +29,9 @@ describe('BrowserStack helpers', () => {
         expect(getErrorMessage(impossible)).toBe('Unknown error');
     });
 
-    it('creates a failed target report with not-run pages for the test files', () => {
+    it('creates a not-run target report with not-run pages for the test files', () => {
         const target = BROWSERSTACK_TARGETS[0];
-        expect(createFailedTargetReport(
+        expect(createNotRunTargetReport(
             target,
             'startup failed',
             ['helpers-noop.html', 'a.html'],

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import yaml from 'js-yaml';
@@ -16,18 +17,34 @@ interface CiWorkflow {
     jobs?: Record<string, CiJob>;
 }
 
+interface SamplePage {
+    fileName: string;
+    status: string;
+    error: string | null;
+}
+
+interface SampleTarget {
+    target: { id: string };
+    status: string;
+    actualBrowserVersion: string | null;
+    durationMs: number;
+    sessionIds: string[];
+    pages: SamplePage[];
+    error: string | null;
+}
+
+interface SampleReport {
+    mode: string;
+    error: string | null;
+    pageCount: number;
+    targets: SampleTarget[];
+    'watchdog-minutes'?: number;
+    'job-timeout-minutes'?: number;
+}
+
 const readWorkflow = (): CiWorkflow => yaml.safeLoad(
     fs.readFileSync(path.resolve('.github/workflows/ci.yml'), 'utf8'),
 ) as unknown as CiWorkflow;
-
-const getStepRun = (jobName: string, stepName: string): string => {
-    const workflow = readWorkflow();
-    const job = workflow.jobs?.[jobName];
-    const step = (job?.steps ?? []).find((item) => item.name === stepName);
-    expect(step, `${jobName} step ${stepName}`).toBeDefined();
-    expect(typeof step?.run).toBe('string');
-    return step?.run ?? '';
-};
 
 const readDockerfileStages = (): Map<string, string> => {
     const content = fs.readFileSync(path.resolve('Dockerfile'), 'utf8');
@@ -56,6 +73,74 @@ const readDockerfileStages = (): Map<string, string> => {
     return stages;
 };
 
+const jqFilterPath = (fileName: string): string => path.resolve('tools/browserstack', fileName);
+
+const runJq = (fileName: string, report: SampleReport): string => execFileSync(
+    'jq',
+    ['-r', '-f', jqFilterPath(fileName), '-'],
+    {
+        input: JSON.stringify(report),
+        encoding: 'utf8',
+    },
+);
+
+const jqAccepts = (fileName: string, report: SampleReport): boolean => {
+    try {
+        execFileSync(
+            'jq',
+            ['-e', '-f', jqFilterPath(fileName), '-'],
+            {
+                input: JSON.stringify(report),
+                stdio: ['pipe', 'ignore', 'pipe'],
+            },
+        );
+        return true;
+    } catch (caught) {
+        if ((caught as NodeJS.ErrnoException).code === 'ENOENT') {
+            throw caught;
+        }
+        return false;
+    }
+};
+
+const makeTarget = (
+    id: string,
+    status = 'passed',
+    pageStatus = status,
+): SampleTarget => ({
+    target: { id },
+    status,
+    actualBrowserVersion: '131.0',
+    durationMs: 1000,
+    sessionIds: ['session-id'],
+    pages: [{
+        fileName: 'helpers-noop.html',
+        status: pageStatus,
+        error: null,
+    }],
+    error: null,
+});
+
+const makeSmokeReport = (): SampleReport => ({
+    mode: 'smoke',
+    error: null,
+    pageCount: 1,
+    targets: Array.from({ length: 8 }, (_, index) => makeTarget(`target-${index}`)),
+    'watchdog-minutes': 180,
+    'job-timeout-minutes': 210,
+});
+
+const makeFullReport = (): SampleReport => ({
+    mode: 'full',
+    error: null,
+    pageCount: 1,
+    targets: Array.from({ length: 8 }, (_, index) => (
+        index === 7
+            ? makeTarget(`target-${index}`, 'skipped', 'skipped')
+            : makeTarget(`target-${index}`)
+    )),
+});
+
 describe('CI Docker infrastructure', () => {
     it('installs BrowserStack workspace dependencies in a manifest-only stage', () => {
         const stages = readDockerfileStages();
@@ -82,36 +167,100 @@ describe('CI Docker infrastructure', () => {
         expect(base.indexOf('apt-get update')).toBeLessThan(base.indexOf('COPY . /scriptlets'));
     });
 
-    it('accepts passed and skipped targets and pages in the full report check', () => {
-        const run = getStepRun('browserstack', 'Verify BrowserStack full report');
-        const allowedCondition = '((.status == "passed") or (.status == "skipped"))';
-        const allowedOccurrences = run.split(allowedCondition).length - 1;
-        expect(allowedOccurrences).toBe(2);
-        const withoutAllowed = run.split(allowedCondition).join('');
-        expect(withoutAllowed).not.toContain('(.status == "passed")');
-
-        expect(run).toContain('(.mode == "full")');
-        expect(run).toContain('(.error == null)');
-        expect(run).toContain('((.pages | length) == $run.pageCount)');
-        expect(run).toContain('(.actualBrowserVersion != null)');
-        expect(run).toContain('(.durationMs > 0)');
-        expect(run).toContain('((.sessionIds | length) > 0)');
-
-        const diagnosticStart = run.indexOf('jq -r');
-        expect(diagnosticStart).toBeGreaterThan(-1);
-        const diagnostic = run.slice(diagnosticStart);
-        const problemCondition = '(.status != "passed" and .status != "skipped") or .error != null';
-        expect(diagnostic).toContain('.error != null');
-        expect(diagnostic).toContain(problemCondition);
-        expect(diagnostic).not.toContain('.status != "passed" or .error != null');
+    it('installs jq in the Vitest stage for report filter tests', () => {
+        const stages = readDockerfileStages();
+        const vitest = stages.get('test-vitest');
+        expect(vitest).toBeDefined();
+        if (!vitest) {
+            return;
+        }
+        expect(vitest).toContain('apt-get install -y --no-install-recommends jq');
+        expect(vitest.indexOf('apt-get install')).toBeLessThan(vitest.indexOf('pnpm test:vitest'));
     });
 
-    it('keeps the smoke report check unchanged', () => {
-        const run = getStepRun('browserstack-smoke', 'Verify BrowserStack smoke report');
-        expect(run).toContain('.mode == "smoke"');
-        expect(run).toContain('(.status == "passed")');
-        expect(run).toContain('(.pages[0].status == "passed")');
-        expect(run).not.toContain('"skipped"');
+    it('accepts valid smoke and full reports with jq filters', () => {
+        expect(jqAccepts('verify-smoke.jq', makeSmokeReport())).toBe(true);
+        expect(jqAccepts('verify-full.jq', makeFullReport())).toBe(true);
+
+        const allSkipped = makeFullReport();
+        allSkipped.targets = allSkipped.targets.map((_, index) => (
+            makeTarget(`target-${index}`, 'skipped', 'skipped')
+        ));
+        expect(jqAccepts('verify-full.jq', allSkipped)).toBe(true);
+    });
+
+    it('rejects every forbidden status and error in full reports', () => {
+        ['failed', 'infra', 'timeout', 'not-run'].forEach((status) => {
+            const failedTarget = makeFullReport();
+            failedTarget.targets[0].status = status;
+            expect(jqAccepts('verify-full.jq', failedTarget), `target ${status}`).toBe(false);
+
+            const failedPage = makeFullReport();
+            failedPage.targets[0].pages[0].status = status;
+            expect(jqAccepts('verify-full.jq', failedPage), `page ${status}`).toBe(false);
+        });
+
+        const runError = makeFullReport();
+        runError.error = 'cleanup failed';
+        expect(jqAccepts('verify-full.jq', runError)).toBe(false);
+
+        const targetError = makeFullReport();
+        targetError.targets[0].error = 'target failed';
+        expect(jqAccepts('verify-full.jq', targetError)).toBe(false);
+
+        const pageError = makeFullReport();
+        pageError.targets[0].pages[0].error = 'page failed';
+        expect(jqAccepts('verify-full.jq', pageError)).toBe(false);
+
+        const pageCountMismatch = makeFullReport();
+        pageCountMismatch.pageCount = 2;
+        expect(jqAccepts('verify-full.jq', pageCountMismatch)).toBe(false);
+    });
+
+    it('rejects every non-passed status and error in smoke reports', () => {
+        ['failed', 'skipped', 'infra', 'timeout', 'not-run'].forEach((status) => {
+            const failedTarget = makeSmokeReport();
+            failedTarget.targets[0].status = status;
+            expect(jqAccepts('verify-smoke.jq', failedTarget), `target ${status}`).toBe(false);
+
+            const failedPage = makeSmokeReport();
+            failedPage.targets[0].pages[0].status = status;
+            expect(jqAccepts('verify-smoke.jq', failedPage), `page ${status}`).toBe(false);
+        });
+
+        const runError = makeSmokeReport();
+        runError.error = 'cleanup failed';
+        expect(jqAccepts('verify-smoke.jq', runError)).toBe(false);
+
+        const targetError = makeSmokeReport();
+        targetError.targets[0].error = 'target failed';
+        expect(jqAccepts('verify-smoke.jq', targetError)).toBe(false);
+
+        const pageError = makeSmokeReport();
+        pageError.targets[0].pages[0].error = 'page failed';
+        expect(jqAccepts('verify-smoke.jq', pageError)).toBe(false);
+    });
+
+    it('prints run errors and failed items in report diagnostics', () => {
+        const fullReport = makeFullReport();
+        fullReport.error = 'cleanup failed';
+        fullReport.targets[0].status = 'failed';
+        fullReport.targets[0].error = 'target failed';
+        fullReport.targets[0].pages[0].status = 'failed';
+        fullReport.targets[0].pages[0].error = 'page failed';
+        const fullDiagnostics = runJq('diagnose-full.jq', fullReport);
+        expect(fullDiagnostics).toContain('run error: cleanup failed');
+        expect(fullDiagnostics).toContain('targets: 1 failed of 8');
+        expect(fullDiagnostics).toContain('target target-0: failed target failed');
+        expect(fullDiagnostics).toContain(
+            'target target-0 page helpers-noop.html: failed page failed',
+        );
+
+        const smokeReport = makeSmokeReport();
+        smokeReport.error = 'smoke cleanup failed';
+        const smokeDiagnostics = runJq('diagnose-smoke.jq', smokeReport);
+        expect(smokeDiagnostics).toContain('run error: smoke cleanup failed');
+        expect(smokeDiagnostics).toContain('targets: 0 failed of 8');
     });
 
     it('serializes all Docker-building CI jobs in one concurrency group', () => {

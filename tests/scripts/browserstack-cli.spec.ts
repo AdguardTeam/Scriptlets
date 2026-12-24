@@ -27,7 +27,12 @@ import {
 import type * as ResourcesModule from '../../tools/browserstack/resources';
 import type * as ResultsModule from '../../tools/browserstack/results';
 import type * as RunnerModule from '../../tools/browserstack/runner';
-import type { DriverFactory, TargetReport } from '../../tools/browserstack/types';
+import type {
+    DriverFactory,
+    StatusSummary,
+    TargetReport,
+    TestSummary,
+} from '../../tools/browserstack/types';
 import { server, start } from '../server';
 import {
     cleanupResources,
@@ -117,7 +122,7 @@ const makeTempDir = (): string => {
 
 const makeTestSummary = (
     status: Status,
-): { passed: number; failed: number; skipped: number } => ({
+): TestSummary => ({
     passed: status === STATUS.PASSED ? 1 : 0,
     failed: status === STATUS.FAILED ? 1 : 0,
     skipped: status === STATUS.SKIPPED ? 1 : 0,
@@ -125,14 +130,7 @@ const makeTestSummary = (
 
 const makePageStatusSummary = (
     status: Status,
-): {
-    passed: number;
-    failed: number;
-    skipped: number;
-    infra: number;
-    timeout: number;
-    notRun: number;
-} => ({
+): StatusSummary => ({
     passed: status === STATUS.PASSED ? 1 : 0,
     failed: status === STATUS.FAILED ? 1 : 0,
     skipped: status === STATUS.SKIPPED ? 1 : 0,
@@ -187,7 +185,15 @@ const makeTargetReport = (
     };
 };
 
-const defaultRunTargets: typeof runTargets = async (
+type RunTargetsStatus = Status | ((
+    index: number,
+    targets: readonly typeof BROWSERSTACK_TARGETS[number][],
+) => Status);
+
+const createRunTargetsMock = (
+    status: RunTargetsStatus,
+    delayMs = 0,
+): typeof runTargets => async (
     targets,
     files,
     _baseUrl,
@@ -195,19 +201,23 @@ const defaultRunTargets: typeof runTargets = async (
     _concurrency,
     onTargetResult,
 ) => {
-    const reports = targets.map((target) => makeTargetReport(
+    const reports = targets.map((target, index) => makeTargetReport(
         target,
-        STATUS.PASSED,
+        typeof status === 'function' ? status(index, targets) : status,
         files[0],
     ));
     reports.forEach((report) => {
         onTargetResult(report);
     });
-    await new Promise((resolve) => {
-        setTimeout(resolve, 10);
-    });
+    if (delayMs > 0) {
+        await new Promise((resolve) => {
+            setTimeout(resolve, delayMs);
+        });
+    }
     return reports;
 };
+
+const defaultRunTargets = createRunTargetsMock(STATUS.PASSED, 10);
 
 beforeEach(() => {
     vi.mocked(dotenv.config).mockClear();
@@ -567,24 +577,9 @@ describe('BrowserStack smoke CLI', () => {
 
     it('resolves with a failed report when failures are allowed', async () => {
         vi.spyOn(console, 'log').mockImplementation(() => undefined);
-        vi.mocked(runTargets).mockImplementation(async (
-            targets,
-            files,
-            _baseUrl,
-            _createDriver,
-            _concurrency,
-            onTargetResult,
-        ) => {
-            const reports = targets.map((target, index) => makeTargetReport(
-                target,
-                index === targets.length - 1 ? STATUS.FAILED : STATUS.PASSED,
-                files[0],
-            ));
-            reports.forEach((targetReport) => {
-                onTargetResult(targetReport);
-            });
-            return reports;
-        });
+        vi.mocked(runTargets).mockImplementation(createRunTargetsMock(
+            (index, targets) => (index === targets.length - 1 ? STATUS.FAILED : STATUS.PASSED),
+        ));
         const outputDir = makeTempDir();
 
         const report = await executeRun({
@@ -606,24 +601,7 @@ describe('BrowserStack smoke CLI', () => {
 
     it('treats skipped targets and pages as a passing run', async () => {
         vi.spyOn(console, 'log').mockImplementation(() => undefined);
-        vi.mocked(runTargets).mockImplementation(async (
-            targets,
-            files,
-            _baseUrl,
-            _createDriver,
-            _concurrency,
-            onTargetResult,
-        ) => {
-            const reports = targets.map((target) => makeTargetReport(
-                target,
-                STATUS.SKIPPED,
-                files[0],
-            ));
-            reports.forEach((targetReport) => {
-                onTargetResult(targetReport);
-            });
-            return reports;
-        });
+        vi.mocked(runTargets).mockImplementation(createRunTargetsMock(STATUS.SKIPPED));
         const outputDir = makeTempDir();
 
         const report = await executeRun({
@@ -703,6 +681,27 @@ describe('BrowserStack smoke CLI', () => {
         expect(parsed.error).toMatch(/cleanup failed/);
         expect(parsed.error).toContain('[REDACTED]');
         expect(parsed['watchdog-minutes']).toBe(180);
+    });
+
+    it('records a cleanup error in the report without --allow-failures', async () => {
+        vi.spyOn(console, 'log').mockImplementation(() => undefined);
+        vi.mocked(cleanupResources).mockRejectedValueOnce(
+            new Error('cleanup failed without allow failures'),
+        );
+        const outputDir = makeTempDir();
+
+        await expect(executeRun({
+            mode: RUN_MODE.SMOKE,
+            concurrency: 1,
+            outputDir,
+        })).rejects.toThrow(/cleanup failed without allow failures/);
+
+        const reportPath = path.join(outputDir, SMOKE_REPORT_FILE);
+        const parsed = JSON.parse(fs.readFileSync(reportPath, 'utf8'));
+        expect(parsed.error).toMatch(/cleanup failed without allow failures/);
+        expect(parsed.targets.every(
+            (targetReport: TargetReport) => targetReport.status === STATUS.PASSED,
+        )).toBe(true);
     });
 
     it('records all aggregate cleanup errors in the report when failures are allowed', async () => {
@@ -873,27 +872,10 @@ describe('BrowserStack smoke CLI', () => {
 
     it('prints a result for every completed target before failing the run', async () => {
         const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
-        vi.mocked(runTargets).mockImplementation(async (
-            targets,
-            files,
-            _baseUrl,
-            _createDriver,
-            _concurrency,
-            onTargetResult,
-        ) => {
-            const reports = targets.map((target, index) => makeTargetReport(
-                target,
-                index === targets.length - 1 ? STATUS.FAILED : STATUS.PASSED,
-                files[0],
-            ));
-            reports.forEach((targetReport) => {
-                onTargetResult(targetReport);
-            });
-            await new Promise((resolve) => {
-                setTimeout(resolve, 10);
-            });
-            return reports;
-        });
+        vi.mocked(runTargets).mockImplementation(createRunTargetsMock(
+            (index, targets) => (index === targets.length - 1 ? STATUS.FAILED : STATUS.PASSED),
+            10,
+        ));
         const outputDir = makeTempDir();
 
         await expect(executeRun({
@@ -937,24 +919,7 @@ describe('BrowserStack smoke CLI', () => {
 
     it('writes a failed smoke report once before throwing the assertion error', async () => {
         vi.spyOn(console, 'log').mockImplementation(() => undefined);
-        vi.mocked(runTargets).mockImplementation(async (
-            targets,
-            files,
-            _baseUrl,
-            _createDriver,
-            _concurrency,
-            onTargetResult,
-        ) => {
-            const reports = targets.map((target) => makeTargetReport(
-                target,
-                STATUS.FAILED,
-                files[0],
-            ));
-            reports.forEach((targetReport) => {
-                onTargetResult(targetReport);
-            });
-            return reports;
-        });
+        vi.mocked(runTargets).mockImplementation(createRunTargetsMock(STATUS.FAILED));
         const outputDir = makeTempDir();
 
         await expect(executeRun({
@@ -1107,24 +1072,7 @@ describe('BrowserStack CLI arguments', () => {
     it('passes --allow-failures to the run', async () => {
         vi.spyOn(console, 'log').mockImplementation(() => undefined);
         const logError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-        vi.mocked(runTargets).mockImplementation(async (
-            targets,
-            files,
-            _baseUrl,
-            _createDriver,
-            _concurrency,
-            onTargetResult,
-        ) => {
-            const reports = targets.map((target) => makeTargetReport(
-                target,
-                STATUS.FAILED,
-                files[0],
-            ));
-            reports.forEach((targetReport) => {
-                onTargetResult(targetReport);
-            });
-            return reports;
-        });
+        vi.mocked(runTargets).mockImplementation(createRunTargetsMock(STATUS.FAILED));
         const outputDir = makeTempDir();
 
         await main(['--smoke', '--allow-failures', '--output-dir', outputDir]);
@@ -1135,6 +1083,24 @@ describe('BrowserStack CLI arguments', () => {
             fs.readFileSync(path.join(outputDir, SMOKE_REPORT_FILE), 'utf8'),
         );
         expect(report.targets[0].status).toBe(STATUS.FAILED);
+    });
+
+    it('redacts trimmed credentials from main errors', async () => {
+        process.env[BROWSERSTACK_ENV.USER] = ` ${credentials.user} `;
+        process.env[BROWSERSTACK_ENV.KEY] = ` ${credentials.key} `;
+        vi.spyOn(console, 'log').mockImplementation(() => undefined);
+        const logError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        vi.mocked(runTargets).mockRejectedValueOnce(
+            new Error(`request failed for ${credentials.user} ${credentials.key}`),
+        );
+
+        await main(['--smoke', '--output-dir', makeTempDir()]);
+
+        expect(process.exitCode).toBe(1);
+        const output = logError.mock.calls.flat().join('\n');
+        expect(output).toContain('[REDACTED]');
+        expect(output).not.toContain(credentials.user);
+        expect(output).not.toContain(credentials.key);
     });
 
     it('rejects invalid argument values and conflicts', async () => {

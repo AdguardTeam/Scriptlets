@@ -5,6 +5,8 @@ import {
     useUnreadableStackTrace,
     getLogs,
     skipTest,
+    IS_FETCH_PROXY_RESPONSE_SUPPORTED,
+    FETCH_PROXY_RESPONSE_SKIP_REASON,
 } from '../helpers';
 
 const { test, module } = QUnit;
@@ -30,10 +32,10 @@ const afterEach = () => {
 
 module(name, { beforeEach, afterEach });
 
-const isSupported = typeof fetch !== 'undefined' && typeof Proxy !== 'undefined' && typeof Response !== 'undefined';
+const isSupported = IS_FETCH_PROXY_RESPONSE_SUPPORTED;
 
 if (!isSupported) {
-    skipTest(name, 'unsupported', 'fetch, Proxy or Response is not supported');
+    skipTest(name, 'unsupported', FETCH_PROXY_RESPONSE_SKIP_REASON);
 } else {
     test('sets an existing property in the fetch JSON response', async (assert) => {
         const done = assert.async();

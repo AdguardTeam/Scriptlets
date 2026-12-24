@@ -198,6 +198,10 @@ COPY --from=test-qunit /out/ /
 # ============================================================================
 FROM source AS test-vitest
 
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends jq && \
+    rm -rf /var/lib/apt/lists/*
+
 RUN --mount=type=cache,target=/pnpm-store,id=scriptlets-pnpm \
     mkdir -p /out && \
     touch /out/vitest.txt && \

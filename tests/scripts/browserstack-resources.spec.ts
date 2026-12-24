@@ -913,12 +913,13 @@ describe('BrowserStack resources', () => {
         expect(fakeDriver.quit).toHaveBeenCalledTimes(1);
     });
 
-    it('keeps a driver in activeDrivers when close fails and cleanup retries quit', async () => {
+    it('removes a driver from activeDrivers even when close fails and cleanup does not retry quit', async () => {
         const quitError = new Error('quit failed');
+        const secondQuitError = new Error('unexpected second quit');
         const fakeDriver = {
             quit: vi.fn()
                 .mockRejectedValueOnce(quitError)
-                .mockResolvedValueOnce(undefined),
+                .mockRejectedValueOnce(secondQuitError),
         } as unknown as WebDriver;
         vi.spyOn(Builder.prototype, 'build').mockResolvedValue(
             fakeDriver as unknown as ThenableWebDriver,
@@ -933,11 +934,10 @@ describe('BrowserStack resources', () => {
         const session = await factory(BROWSERSTACK_TARGETS[0]);
 
         await expect(session.close()).rejects.toBe(quitError);
-        expect(resources.activeDrivers.has(fakeDriver)).toBe(true);
-
-        await cleanupResources(resources);
-        expect(fakeDriver.quit).toHaveBeenCalledTimes(2);
         expect(resources.activeDrivers.has(fakeDriver)).toBe(false);
+
+        await expect(cleanupResources(resources)).resolves.toBeUndefined();
+        expect(fakeDriver.quit).toHaveBeenCalledTimes(1);
     });
 
     it('reports a clear error when the BrowserStack session limit is busy', async () => {

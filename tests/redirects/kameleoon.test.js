@@ -9,12 +9,12 @@ import {
     stubReadyState,
     trackPageWatchers,
     testIf,
+    IS_ATTACH_SHADOW_SUPPORTED as hasAttachShadow,
+    ATTACH_SHADOW_SKIP_REASON as attachShadowSkipReason,
 } from '../helpers';
 
 const { test, module } = QUnit;
 const name = 'kameleoon';
-const attachShadowSkipReason = 'Element.prototype.attachShadow is not supported';
-const hasAttachShadow = typeof Element.prototype.attachShadow === 'function';
 
 const CONTAINER_ID = 'kameleoon-test';
 const STYLE_ID = 'kameleoonLoadingStyleSheet';
@@ -782,7 +782,6 @@ test('Core.runWhenElementPresent() reacts to attribute changes', async (assert) 
     assert.deepEqual(callsAfter, [[withClass], [withAttribute]], 'called once a class or an attribute matches');
 });
 
-// eslint-disable-next-line max-len
 testIf(hasAttachShadow, name, 'Core.runWhenShadowRootElementPresent()', attachShadowSkipReason, async (assert) => {
     runRedirect();
     const { Core } = window.Kameleoon.API;
@@ -865,21 +864,26 @@ test('Selectors with :eq() and :contains(), and runWhenElementPresent() use engi
     assert.deepEqual(textCallsAfter, [[spans[0]]], 'runWhenElementPresent() after a change of the text');
 });
 
-// eslint-disable-next-line max-len
-testIf(hasAttachShadow, name, 'Core.runWhenShadowRootElementPresent() handles :eq() and :contains() selectors', attachShadowSkipReason, (assert) => {
-    runRedirect();
-    const { Core } = window.Kameleoon.API;
-    const host = addToContainer('<div class="shadow-host"></div>');
-    const root = host.attachShadow({ mode: 'open' });
-    root.innerHTML = '<span>one</span><span>two</span>';
-    const shadowCalls = [];
-    Core.runWhenShadowRootElementPresent(
-        `#${CONTAINER_ID} .shadow-host:eq(0)`,
-        'span:contains("two")',
-        (elements) => shadowCalls.push(elements),
-    );
-    assert.deepEqual(shadowCalls, [[root.lastElementChild]], 'runWhenShadowRootElementPresent()');
-});
+testIf(
+    hasAttachShadow,
+    name,
+    'Core.runWhenShadowRootElementPresent() handles :eq() and :contains() selectors',
+    attachShadowSkipReason,
+    (assert) => {
+        runRedirect();
+        const { Core } = window.Kameleoon.API;
+        const host = addToContainer('<div class="shadow-host"></div>');
+        const root = host.attachShadow({ mode: 'open' });
+        root.innerHTML = '<span>one</span><span>two</span>';
+        const shadowCalls = [];
+        Core.runWhenShadowRootElementPresent(
+            `#${CONTAINER_ID} .shadow-host:eq(0)`,
+            'span:contains("two")',
+            (elements) => shadowCalls.push(elements),
+        );
+        assert.deepEqual(shadowCalls, [[root.lastElementChild]], 'runWhenShadowRootElementPresent()');
+    },
+);
 
 test('Utils.getURLParameters() reads the query and the hash as the engine', (assert) => {
     window.history.replaceState(null, '', '?plain=ok&a=1%202&b=x=y&flag#route?tab=details&plain=hash');
@@ -1103,6 +1107,9 @@ test('Core.runWhenElementPresent() and runWhenConditionTrue() handle invalid and
         // nothing would be called
         Core.runWhenElementPresent('.not-there-yet', 'not a function');
         Core.runWhenConditionTrue(() => false, 'not a function');
+        // shadow root watchers return before touching a shadow root as well
+        Core.runWhenShadowRootElementPresent('div[', 'span', () => {});
+        Core.runWhenShadowRootElementPresent('.not-there-yet', 'span', null);
         assert.strictEqual(observers, 0, 'no observer');
         assert.strictEqual(intervals, 0, 'no polling');
 
@@ -1137,61 +1144,59 @@ test('Core.runWhenElementPresent() and runWhenConditionTrue() handle invalid and
     await sleep(250);
 });
 
-// eslint-disable-next-line max-len
-testIf(hasAttachShadow, name, 'Core.runWhenShadowRootElementPresent() handles invalid and valid arguments', attachShadowSkipReason, async (assert) => {
-    runRedirect();
-    const { Core } = window.Kameleoon.API;
-    const NativeObserver = window.MutationObserver;
-    const nativeSetInterval = window.setInterval;
-    let observers = 0;
-    let intervals = 0;
-    window.MutationObserver = function (...args) {
-        observers += 1;
-        return new NativeObserver(...args);
-    };
-    window.setInterval = (...args) => {
-        intervals += 1;
-        return nativeSetInterval(...args);
-    };
-    try {
-        // as the engine, which stops for them
-        Core.runWhenShadowRootElementPresent('div[', 'span', () => {});
-        // nothing would be called
-        Core.runWhenShadowRootElementPresent('.not-there-yet', 'span', null);
-        assert.strictEqual(observers, 0, 'no observer');
-        assert.strictEqual(intervals, 0, 'no polling');
+testIf(
+    hasAttachShadow,
+    name,
+    'Core.runWhenShadowRootElementPresent() handles invalid and valid arguments',
+    attachShadowSkipReason,
+    async (assert) => {
+        runRedirect();
+        const { Core } = window.Kameleoon.API;
+        const NativeObserver = window.MutationObserver;
+        const nativeSetInterval = window.setInterval;
+        let observers = 0;
+        let intervals = 0;
+        window.MutationObserver = function (...args) {
+            observers += 1;
+            return new NativeObserver(...args);
+        };
+        window.setInterval = (...args) => {
+            intervals += 1;
+            return nativeSetInterval(...args);
+        };
+        try {
+            // a valid host selector which matches nothing yet is polled
+            Core.runWhenShadowRootElementPresent('.not-there-yet', 'span', () => {});
+            assert.strictEqual(observers, 0, 'no observer for a shadow root watcher');
+            assert.strictEqual(intervals, 1, 'polling for a valid shadow host selector');
+        } finally {
+            window.MutationObserver = NativeObserver;
+            window.setInterval = nativeSetInterval;
+        }
+        // as the engine, the shadow host selector is queried once when the callback is registered
+        const host = addToContainer('<div class="probe-host"></div>');
+        host.attachShadow({ mode: 'open' }).innerHTML = '<i></i>';
+        const nativeQuerySelectorAll = document.querySelectorAll;
+        let queries = 0;
+        document.querySelectorAll = function (...args) {
+            queries += 1;
+            return nativeQuerySelectorAll.apply(this, args);
+        };
+        const found = [];
+        try {
+            Core.runWhenShadowRootElementPresent('.probe-host', 'i', (elements) => found.push(elements.length));
+        } finally {
+            document.querySelectorAll = nativeQuerySelectorAll;
+        }
+        assert.deepEqual(found, [1], 'callbacks are called with the elements');
+        assert.strictEqual(queries, 1, 'selector of the shadow hosts is queried once');
 
-        // a valid host selector which matches nothing yet is polled
-        Core.runWhenShadowRootElementPresent('.not-there-yet', 'span', () => {});
-        assert.strictEqual(observers, 0, 'no observer for a shadow root watcher');
-        assert.strictEqual(intervals, 1, 'polling for a valid shadow host selector');
-    } finally {
-        window.MutationObserver = NativeObserver;
-        window.setInterval = nativeSetInterval;
-    }
-    // as the engine, the shadow host selector is queried once when the callback is registered
-    const host = addToContainer('<div class="probe-host"></div>');
-    host.attachShadow({ mode: 'open' }).innerHTML = '<i></i>';
-    const nativeQuerySelectorAll = document.querySelectorAll;
-    let queries = 0;
-    document.querySelectorAll = function (...args) {
-        queries += 1;
-        return nativeQuerySelectorAll.apply(this, args);
-    };
-    const found = [];
-    try {
-        Core.runWhenShadowRootElementPresent('.probe-host', 'i', (elements) => found.push(elements.length));
-    } finally {
-        document.querySelectorAll = nativeQuerySelectorAll;
-    }
-    assert.deepEqual(found, [1], 'callbacks are called with the elements');
-    assert.strictEqual(queries, 1, 'selector of the shadow hosts is queried once');
-
-    // the element appears, so that the watcher stops
-    const laterHost = addToContainer('<div class="not-there-yet"></div>');
-    laterHost.attachShadow({ mode: 'open' }).innerHTML = '<span></span>';
-    await sleep(250);
-});
+        // the element appears, so that the watcher stops
+        const laterHost = addToContainer('<div class="not-there-yet"></div>');
+        laterHost.attachShadow({ mode: 'open' }).innerHTML = '<span></span>';
+        await sleep(250);
+    },
+);
 
 test('Dispatches Kameleoon::Loaded and Kameleoon::Started once the document is parsed', async (assert) => {
     const events = [];

@@ -26,7 +26,7 @@ const clearStorageItem = (cName) => {
 };
 
 if (isSafariBrowser()) {
-    skipTest(name, 'unsupported', 'Storage scriptlets are not supported in Safari');
+    skipTest(name, 'unsupported', 'The tests are disabled in Safari');
 } else {
     test('Checking if alias name works', (assert) => {
         const adgParams = {

@@ -39,7 +39,7 @@ export const getErrorMessage = (caught: unknown): string => {
  * @param files Test page file names.
  * @returns Target report with not-run pages for every test file.
  */
-export const createFailedTargetReport = (
+export const createNotRunTargetReport = (
     target: BrowserStackTarget,
     error: string,
     files: readonly string[],

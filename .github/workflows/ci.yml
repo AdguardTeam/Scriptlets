@@ -141,38 +141,9 @@ jobs:
             echo "::error::BrowserStack smoke report was not exported"
             exit 1
           fi
-          if ! jq -e '
-            (.mode == "smoke")
-            and (.error == null)
-            and (.pageCount > 0)
-            and ((.targets | length) == 8)
-            and all(.targets[];
-              (.status == "passed")
-              and (.error == null)
-              and (.actualBrowserVersion != null)
-              and (.durationMs > 0)
-              and ((.sessionIds | length) > 0)
-              and ((.pages | length) == 1)
-              and (.pages[0].fileName == "helpers-noop.html")
-              and (.pages[0].status == "passed")
-              and (.pages[0].error == null)
-            )
-            and ((."watchdog-minutes" | type) == "number")
-            and (."watchdog-minutes" >= 1)
-            and (."watchdog-minutes" <= 330)
-            and ((."job-timeout-minutes" | type) == "number")
-            and (."job-timeout-minutes" == (."watchdog-minutes" + 30))
-            and (."job-timeout-minutes" <= 360)
-          ' "$report" > /dev/null; then
+          if ! jq -e -f tools/browserstack/verify-smoke.jq "$report" > /dev/null; then
             echo "::error::BrowserStack smoke run failed; see the browserstack-smoke artifact"
-            jq -r '
-              "targets: \(.targets | map(select(.status != "passed")) | length) failed of \(.targets | length)",
-              (.targets[] | select(.status != "passed" or .error != null)
-                | "target \(.target.id): \(.status) \(.error // "")"),
-              (.targets[] as $target | $target.pages[]
-                | select(.status != "passed" or .error != null)
-                | "target \($target.target.id) page \(.fileName): \(.status) \(.error // "")")
-            ' "$report" || true
+            jq -r -f tools/browserstack/diagnose-smoke.jq "$report" || true
             exit 1
           fi
           echo "watchdog-minutes=$(jq -r '."watchdog-minutes"' "$report")" >> "$GITHUB_OUTPUT"
@@ -236,32 +207,8 @@ jobs:
             echo "::error::BrowserStack full report was not exported"
             exit 1
           fi
-          if ! jq -e '
-            (.mode == "full")
-            and (.error == null)
-            and (.pageCount > 0)
-            and ((.targets | length) == 8)
-            and (. as $run | all($run.targets[];
-              ((.status == "passed") or (.status == "skipped"))
-              and (.error == null)
-              and (.actualBrowserVersion != null)
-              and (.durationMs > 0)
-              and ((.sessionIds | length) > 0)
-              and ((.pages | length) == $run.pageCount)
-              and all(.pages[];
-                ((.status == "passed") or (.status == "skipped"))
-                and (.error == null)
-              )
-            ))
-          ' "$report" > /dev/null; then
+          if ! jq -e -f tools/browserstack/verify-full.jq "$report" > /dev/null; then
             echo "::error::BrowserStack full run failed; see the browserstack-results artifact"
-            jq -r '
-              "targets: \(.targets | map(select((.status != "passed" and .status != "skipped") or .error != null)) | length) failed of \(.targets | length)",
-              (.targets[] | select((.status != "passed" and .status != "skipped") or .error != null)
-                | "target \(.target.id): \(.status) \(.error // "")"),
-              (.targets[] as $target | $target.pages[]
-                | select((.status != "passed" and .status != "skipped") or .error != null)
-                | "target \($target.target.id) page \(.fileName): \(.status) \(.error // "")")
-            ' "$report" || true
+            jq -r -f tools/browserstack/diagnose-full.jq "$report" || true
             exit 1
           fi

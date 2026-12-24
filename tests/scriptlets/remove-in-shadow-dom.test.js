@@ -5,6 +5,8 @@ import {
     countLogsAfterDomChange,
     checkErrorForOneElement,
     skipTest,
+    IS_ATTACH_SHADOW_SUPPORTED,
+    ATTACH_SHADOW_SKIP_REASON,
 } from '../helpers';
 
 const { test, module } = QUnit;
@@ -31,10 +33,10 @@ module(name, { beforeEach, afterEach });
 // some browsers do not support ShadowRoot
 // for example, Firefox 52
 // https://developer.mozilla.org/en-US/docs/Web/API/ShadowRoot
-const isSupported = typeof Element.prototype.attachShadow !== 'undefined';
+const isSupported = IS_ATTACH_SHADOW_SUPPORTED;
 
 if (!isSupported) {
-    skipTest(name, 'unsupported', 'Element.prototype.attachShadow is not supported');
+    skipTest(name, 'unsupported', ATTACH_SHADOW_SKIP_REASON);
 } else {
     test('simple check', (assert) => {
         const testHost = document.createElement('div');

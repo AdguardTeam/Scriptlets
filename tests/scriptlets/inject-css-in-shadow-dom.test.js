@@ -1,5 +1,11 @@
 /* eslint-disable no-underscore-dangle, no-console */
-import { runScriptlet, clearGlobalProps, skipTest } from '../helpers';
+import {
+    runScriptlet,
+    clearGlobalProps,
+    skipTest,
+    IS_ATTACH_SHADOW_SUPPORTED,
+    ATTACH_SHADOW_SKIP_REASON,
+} from '../helpers';
 
 const { test, module } = QUnit;
 const name = 'inject-css-in-shadow-dom';
@@ -56,10 +62,10 @@ module(name, { beforeEach, afterEach });
 // some browsers do not support ShadowRoot
 // for example, Firefox 52
 // https://developer.mozilla.org/en-US/docs/Web/API/ShadowRoot
-const isSupported = typeof Element.prototype.attachShadow !== 'undefined';
+const isSupported = IS_ATTACH_SHADOW_SUPPORTED;
 
 if (!isSupported) {
-    skipTest(name, 'unsupported', 'Element.prototype.attachShadow is not supported');
+    skipTest(name, 'unsupported', ATTACH_SHADOW_SKIP_REASON);
 } else {
     test('apply style to all shadow dom subtrees', (assert) => {
         runScriptlet(name, [CSS_TEXT1]);

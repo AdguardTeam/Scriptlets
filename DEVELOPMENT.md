@@ -8,11 +8,12 @@ Redirect Resources library.
 
 ### Required Tools
 
-| Tool      | Version       | Notes                        |
-| --------- | ------------- | ---------------------------- |
-| [Node.js] | 22.23.5       | Use [nvm] to manage versions |
-| [pnpm]    | >=12.26.0 <13 | Package manager              |
-| [Git]     | Latest        | Version control              |
+| Tool      | Version       | Notes                              |
+| --------- | ------------- | ---------------------------------- |
+| [Node.js] | 22.23.5       | Use [nvm] to manage versions       |
+| [pnpm]    | >=12.26.0 <13 | Package manager                    |
+| [Git]     | Latest        | Version control                    |
+| [jq]      | Latest        | JSON processor for CI report tests |
 
 > **Note**: Development is tested on macOS and Linux. Windows users should use
 > WSL or a virtual machine.
@@ -21,6 +22,7 @@ Redirect Resources library.
 [nvm]: https://github.com/nvm-sh/nvm
 [pnpm]: https://pnpm.io/
 [Git]: https://git-scm.com/
+[jq]: https://jqlang.github.io/jq/
 [Conventional Commits]: https://www.conventionalcommits.org/en/v1.0.0/
 
 ## Getting Started
@@ -122,6 +124,30 @@ secrets skip the run with a warning.
   mode, or `--full-only --watchdog-minutes <minutes>` to run only the full page
   set. In CI, smoke runs nightly and manually, while full runs only on manual
   `workflow_dispatch` with `run_full: true`.
+- A test page gets one status: `passed`, `failed` (a failed QUnit test or
+  malformed reporter result), `skipped` (no failed test or module and at least
+  one skipped test or module), `timeout` (page load or readiness timeout),
+  `infra` (driver or session error), or `not-run`. Skip reasons are stored in
+  `page.skipReason` and `test.skipReason`.
+- A target gets the worst status of its pages in this order:
+  `not-run > infra > timeout > failed > skipped > passed`. A target with at
+  least one `not-run` page is `not-run`, even when most pages finished.
+  `target.error` is set only for non-accepted targets; passed and skipped
+  targets have `error: null`.
+- Failed, timed-out and skipped pages do not stop the target and are not
+  retried. An infra error stops the remaining pages as `not-run` and retries
+  the target from the first unfinished (`not-run` or `infra`) page, keeping
+  finished pages and appending session IDs.
+- After 3 consecutive page timeouts, the runner stops the target, leaves the
+  remaining pages `not-run`, and sets the target error. This prevents a broken
+  tunnel from waiting the full page timeout for every remaining page.
+- The smoke report check requires every target and page to be `passed`. The
+  manual full report check accepts `passed` and `skipped` targets and pages
+  with null errors. Diagnostics print the run-level `error` as well as failed
+  targets and pages.
+- With `--allow-failures`, a failed run writes the report with its error and
+  returns it. Without this flag, a cleanup error is still saved in the report
+  before the run throws.
 
 ## Available Commands
 

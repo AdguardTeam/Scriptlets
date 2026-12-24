@@ -126,6 +126,20 @@ describe('recordPageEffects resource timing fallback', () => {
         expect(clearResourceTimings).not.toHaveBeenCalled();
     });
 
+    it('records an entry loaded before clearResourceTimings is called before the first read', async () => {
+        const url = 'https://example.com/cleared-before-read.js';
+        const entries: ResourceTimingEntry[] = [];
+        const { helpers } = await setupFallback(entries);
+        const recorder = helpers.recordPageEffects();
+
+        entries.push({ name: url });
+        performance.clearResourceTimings();
+        expect(entries).toEqual([]);
+        expect(recorder.getRecords()).toEqual([`resource:${url}`]);
+        expect(recorder.getRecords()).toEqual([`resource:${url}`]);
+        recorder.stop();
+    });
+
     it('records a reloaded URL after clearResourceTimings without a numeric startTime', async () => {
         const url = 'https://example.com/reloaded.js';
         const entries: ResourceTimingEntry[] = [];

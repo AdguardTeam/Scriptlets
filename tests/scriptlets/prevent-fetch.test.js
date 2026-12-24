@@ -1,5 +1,11 @@
 /* eslint-disable no-underscore-dangle, no-console */
-import { runScriptlet, clearGlobalProps, skipTest } from '../helpers';
+import {
+    runScriptlet,
+    clearGlobalProps,
+    skipTest,
+    IS_FETCH_PROXY_RESPONSE_SUPPORTED,
+    FETCH_PROXY_RESPONSE_SKIP_REASON,
+} from '../helpers';
 import { isEmptyObject } from '../../src/helpers/object-utils';
 
 const { test, module } = QUnit;
@@ -25,11 +31,11 @@ const afterEach = () => {
 
 module(name, { beforeEach, afterEach });
 
-const isSupported = typeof fetch !== 'undefined' && typeof Proxy !== 'undefined' && typeof Response !== 'undefined';
+const isSupported = IS_FETCH_PROXY_RESPONSE_SUPPORTED;
 
 // TODO: add testcases with POST requests
 if (!isSupported) {
-    skipTest(name, 'unsupported', 'fetch, Proxy or Response is not supported');
+    skipTest(name, 'unsupported', FETCH_PROXY_RESPONSE_SKIP_REASON);
 } else {
     test('Checking if alias name works', (assert) => {
         const adgParams = {

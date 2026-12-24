@@ -21,8 +21,8 @@ interface SkipTestWindow {
 const getWindow = () => window as unknown as SkipTestWindow;
 
 describe('skip test helpers', () => {
-    let originalQUnit: unknown;
-    let fakeQUnit: { skip: ReturnType<typeof vi.fn>; test: ReturnType<typeof vi.fn> };
+    let originalQUnit: SkipTestWindow['QUnit'];
+    let fakeQUnit: NonNullable<SkipTestWindow['QUnit']>;
 
     beforeEach(() => {
         const testWindow = getWindow();
@@ -41,7 +41,7 @@ describe('skip test helpers', () => {
         if (originalQUnit === undefined) {
             delete testWindow.QUnit;
         } else {
-            testWindow.QUnit = originalQUnit as SkipTestWindow['QUnit'];
+            testWindow.QUnit = originalQUnit;
         }
     });
 

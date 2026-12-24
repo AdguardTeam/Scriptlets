@@ -148,8 +148,11 @@ export const createDriverFactory = (
                 return;
             }
             closed = true;
-            await driver.quit();
-            resources.activeDrivers.delete(driver);
+            try {
+                await driver.quit();
+            } finally {
+                resources.activeDrivers.delete(driver);
+            }
         },
     };
 };

@@ -26,14 +26,35 @@ import {
 } from './types';
 
 /**
- * Checks that a value is a non-null plain object.
+ * Checks that a value is a non-null object that is not an array.
  *
  * @param value Value to check.
- * @returns Whether the value is a non-null object.
+ * @returns Whether the value is a non-null object that is not an array.
  */
 const isRecord = (value: unknown): value is Record<string, unknown> => (
     typeof value === 'object' && value !== null && !Array.isArray(value)
 );
+
+/**
+ * Checks whether a status is accepted as a successful run result.
+ *
+ * @param status Status to check.
+ * @returns Whether the status is passed or skipped.
+ */
+const isAcceptedStatus = (status: string): boolean => (
+    status === STATUS.PASSED || status === STATUS.SKIPPED
+);
+
+/**
+ * Creates empty test counters.
+ *
+ * @returns Test summary with zero counters.
+ */
+const createTestSummary = (): TestSummary => ({
+    passed: 0,
+    failed: 0,
+    skipped: 0,
+});
 
 /**
  * Copies the errors array of a reporter entry.
@@ -138,11 +159,7 @@ const normalizeTest = (raw: unknown, key: string): ReporterTest => {
  * @returns Test summary.
  */
 const summarizeTests = (tests: readonly ReporterTest[]): TestSummary => {
-    const summary: TestSummary = {
-        passed: 0,
-        failed: 0,
-        skipped: 0,
-    };
+    const summary = createTestSummary();
     tests.forEach((test) => {
         if (test.status === STATUS.PASSED) {
             summary.passed += 1;
@@ -155,6 +172,15 @@ const summarizeTests = (tests: readonly ReporterTest[]): TestSummary => {
     return summary;
 };
 
+const STATUS_SUMMARY_KEYS: Record<Status, keyof StatusSummary> = {
+    [STATUS.PASSED]: 'passed',
+    [STATUS.FAILED]: 'failed',
+    [STATUS.SKIPPED]: 'skipped',
+    [STATUS.INFRA]: 'infra',
+    [STATUS.TIMEOUT]: 'timeout',
+    [STATUS.NOT_RUN]: 'notRun',
+};
+
 /**
  * Counts statuses in a list.
  *
@@ -163,36 +189,13 @@ const summarizeTests = (tests: readonly ReporterTest[]): TestSummary => {
  */
 const summarizeStatuses = (statuses: readonly Status[]): StatusSummary => {
     const summary: StatusSummary = {
-        passed: 0,
-        failed: 0,
-        skipped: 0,
+        ...createTestSummary(),
         infra: 0,
         timeout: 0,
         notRun: 0,
     };
     statuses.forEach((status) => {
-        switch (status) {
-            case STATUS.PASSED:
-                summary.passed += 1;
-                break;
-            case STATUS.FAILED:
-                summary.failed += 1;
-                break;
-            case STATUS.SKIPPED:
-                summary.skipped += 1;
-                break;
-            case STATUS.INFRA:
-                summary.infra += 1;
-                break;
-            case STATUS.TIMEOUT:
-                summary.timeout += 1;
-                break;
-            case STATUS.NOT_RUN:
-                summary.notRun += 1;
-                break;
-            default:
-                break;
-        }
+        summary[STATUS_SUMMARY_KEYS[status]] += 1;
     });
     return summary;
 };
@@ -208,11 +211,7 @@ export const createNotRunPage = (fileName: string): PageResult => ({
     status: STATUS.NOT_RUN,
     modules: [],
     tests: {},
-    summary: {
-        passed: 0,
-        failed: 0,
-        skipped: 0,
-    },
+    summary: createTestSummary(),
     skipReason: null,
     error: null,
 });
@@ -235,7 +234,7 @@ export const aggregatePageResult = (
         const {
             moduleEnds,
             testEnds,
-        } = reporter as unknown as Record<string, unknown>;
+        } = reporter;
         if (!Array.isArray(moduleEnds) || moduleEnds.length === 0) {
             throw new Error('moduleEnds must be a non-empty array');
         }
@@ -250,13 +249,13 @@ export const aggregatePageResult = (
 
         const failures: string[] = [];
         modules.forEach((module) => {
-            if (module.status !== STATUS.PASSED && module.status !== STATUS.SKIPPED) {
+            if (!isAcceptedStatus(module.status)) {
                 failures.push(`module "${module.name}" (${module.status})`);
             }
         });
         const testValues = Object.values(tests);
         testValues.forEach((test) => {
-            if (test.status !== STATUS.PASSED && test.status !== STATUS.SKIPPED) {
+            if (!isAcceptedStatus(test.status)) {
                 failures.push(`test "${test.name}" (${test.status})`);
             }
         });
@@ -295,16 +294,8 @@ export const aggregatePageResult = (
     } catch (caught) {
         const detail = caught instanceof Error ? caught.message : String(caught);
         return {
-            fileName,
+            ...createNotRunPage(fileName),
             status: STATUS.FAILED,
-            modules: [],
-            tests: {},
-            summary: {
-                passed: 0,
-                failed: 0,
-                skipped: 0,
-            },
-            skipReason: null,
             error: `Malformed reporter result for ${fileName}: ${detail}`,
         };
     }
@@ -342,11 +333,7 @@ export const foldPageStatuses = (pages: readonly PageResult[]): Status => {
  * @returns Target summary.
  */
 export const buildTargetSummary = (pages: readonly PageResult[]): TargetSummary => {
-    const tests: TestSummary = {
-        passed: 0,
-        failed: 0,
-        skipped: 0,
-    };
+    const tests = createTestSummary();
     pages.forEach((page) => {
         tests.passed += page.summary.passed;
         tests.failed += page.summary.failed;
@@ -366,11 +353,7 @@ export const buildTargetSummary = (pages: readonly PageResult[]): TargetSummary 
  */
 export const buildRunSummary = (targets: readonly TargetReport[]): RunSummary => {
     const pageStatuses: Status[] = [];
-    const tests: TestSummary = {
-        passed: 0,
-        failed: 0,
-        skipped: 0,
-    };
+    const tests = createTestSummary();
     targets.forEach((target) => {
         target.pages.forEach((page) => {
             pageStatuses.push(page.status);
@@ -392,7 +375,7 @@ export const buildRunSummary = (targets: readonly TargetReport[]): RunSummary =>
  * @param target BrowserStack target.
  * @param status Target status.
  * @param pages Page results.
- * @param causeMessage Original attempt error message.
+ * @param causeMessage Error message of the final attempt.
  * @returns Target error, or null for passed and skipped targets.
  */
 export const getTargetError = (
@@ -401,15 +384,15 @@ export const getTargetError = (
     pages: readonly PageResult[],
     causeMessage: string | null = null,
 ): string | null => {
-    if (status === STATUS.PASSED || status === STATUS.SKIPPED) {
+    if (isAcceptedStatus(status)) {
         return null;
     }
     if (causeMessage) {
         return causeMessage;
     }
     const details = pages
-        .filter((page) => page.status !== STATUS.PASSED && page.status !== STATUS.SKIPPED)
-        .map((page) => `${page.fileName} (${page.status}: ${page.error ?? 'no error'})`)
+        .filter((page) => !isAcceptedStatus(page.status))
+        .map((page) => `${page.fileName} (${page.status})`)
         .join('; ');
     return details
         ? `Target ${target.id} ${status}: ${details}`
@@ -529,7 +512,7 @@ export const formatTargetReport = (
             marker = kleur.red('✕');
         }
         lines.push(`  ${marker} ${page.fileName} (${page.status})`);
-        if (page.status === STATUS.SKIPPED && page.skipReason) {
+        if (page.skipReason) {
             lines.push(`    skip reason: ${page.skipReason}`);
         }
         if (page.error) {
@@ -553,14 +536,10 @@ export const formatRunReport = (
     report: RunReport,
     credentials: BrowserStackCredentials,
 ): string => {
-    const passedTargets = report.targets.filter((target) => target.status === STATUS.PASSED).length;
-    const skippedTargets = report.targets.filter((target) => target.status === STATUS.SKIPPED).length;
-    const failedTargets = report.targets.filter((target) => (
-        target.status === STATUS.FAILED
-        || target.status === STATUS.INFRA
-        || target.status === STATUS.TIMEOUT
-        || target.status === STATUS.NOT_RUN
-    )).length;
+    const { targets: targetSummary } = report.summary;
+    const passedTargets = targetSummary.passed;
+    const skippedTargets = targetSummary.skipped;
+    const failedTargets = report.targets.length - passedTargets - skippedTargets;
     const skippedSummary = skippedTargets > 0
         ? kleur.yellow(`${skippedTargets} skipped`)
         : '0 skipped';
@@ -652,9 +631,6 @@ export const assertRunPassed = (report: RunReport): void => {
     if (report.error !== undefined && report.error !== null) {
         failures.push(`run error: ${report.error}`);
     }
-    const isAcceptedStatus = (status: Status): boolean => (
-        status === STATUS.PASSED || status === STATUS.SKIPPED
-    );
     report.targets.forEach((target) => {
         if (!isAcceptedStatus(target.status)) {
             failures.push(`target ${target.target.id} is ${target.status}`);

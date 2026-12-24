@@ -1,5 +1,11 @@
 /* eslint-disable no-underscore-dangle, no-console */
-import { runScriptlet, clearGlobalProps, skipTest } from '../helpers';
+import {
+    runScriptlet,
+    clearGlobalProps,
+    skipTest,
+    IS_FETCH_PROXY_RESPONSE_SUPPORTED,
+    FETCH_PROXY_RESPONSE_SKIP_REASON,
+} from '../helpers';
 
 const { test, module } = QUnit;
 const name = 'trusted-replace-fetch-response';
@@ -24,10 +30,10 @@ const afterEach = () => {
 
 module(name, { beforeEach, afterEach });
 
-const isSupported = typeof fetch !== 'undefined' && typeof Proxy !== 'undefined' && typeof Response !== 'undefined';
+const isSupported = IS_FETCH_PROXY_RESPONSE_SUPPORTED;
 
 if (!isSupported) {
-    skipTest(name, 'unsupported', 'fetch, Proxy or Response is not supported');
+    skipTest(name, 'unsupported', FETCH_PROXY_RESPONSE_SKIP_REASON);
 } else {
     test('No arguments, no replacement, logging', async (assert) => {
         const INPUT_JSON_PATH = `${FETCH_OBJECTS_PATH}/test01.json`;

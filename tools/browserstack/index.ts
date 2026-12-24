@@ -17,7 +17,7 @@ import {
     WATCHDOG_HARD_EXIT_MS,
 } from './config';
 import { BROWSERSTACK_ENV, RUN_MODE } from './constants';
-import { createFailedTargetReport, getErrorMessage } from './helpers';
+import { createNotRunTargetReport, getErrorMessage } from './helpers';
 import {
     cleanupResources,
     createDriverFactory,
@@ -285,6 +285,7 @@ export const executeRun = async (options: RunOptions): Promise<RunReport | null>
     let runError: unknown;
     let report: RunReport | null = null;
     let lastTimeouts: FullTimeouts | undefined;
+    let cleanupFailed = false;
 
     const stopWatchdogTimer = (): void => {
         if (watchdogCancel) {
@@ -408,7 +409,7 @@ export const executeRun = async (options: RunOptions): Promise<RunReport | null>
             const reportMode: RunMode = mode === RUN_MODE.FULL ? RUN_MODE.FULL : RUN_MODE.SMOKE;
             const reportFiles = reportMode === RUN_MODE.SMOKE ? smokeFiles : allFiles;
             const failedTargets = targets.map(
-                (target) => createFailedTargetReport(target, message, reportFiles),
+                (target) => createNotRunTargetReport(target, message, reportFiles),
             );
             report = {
                 mode: reportMode,
@@ -434,6 +435,7 @@ export const executeRun = async (options: RunOptions): Promise<RunReport | null>
         await cleanupResources(resources, runError);
     } catch (cleanupError) {
         runError = cleanupError;
+        cleanupFailed = true;
     } finally {
         stopWatchdogTimer();
         if (hardExitTimer) {
@@ -447,11 +449,24 @@ export const executeRun = async (options: RunOptions): Promise<RunReport | null>
     }
 
     const failRunAfterReport = async (error: unknown): Promise<RunReport | null> => {
-        if (!options.allowFailures || !report) {
+        if (!report) {
             return null;
         }
-        report.error = getErrorMessage(error);
-        await writeRunReport(report, options.outputDir, credentials, lastTimeouts);
+        const message = getErrorMessage(error);
+        report.error = message;
+        if (options.allowFailures || cleanupFailed) {
+            try {
+                await writeRunReport(report, options.outputDir, credentials, lastTimeouts);
+            } catch (writeError) {
+                throw new AggregateError(
+                    [error, writeError],
+                    'BrowserStack run failed and its report could not be written',
+                );
+            }
+        }
+        if (!options.allowFailures) {
+            return null;
+        }
         // The detached report check in CI fails the job from this error; keep
         // the container step successful so BuildKit exports the scratch output.
         process.exitCode = 0;
@@ -493,8 +508,8 @@ export const main = async (argv: string[] = process.argv.slice(2)): Promise<void
     } catch (caught) {
         const message = getErrorMessage(caught);
         const credentials: BrowserStackCredentials = {
-            user: process.env[BROWSERSTACK_ENV.USER] ?? '',
-            key: process.env[BROWSERSTACK_ENV.KEY] ?? '',
+            user: (process.env[BROWSERSTACK_ENV.USER] ?? '').trim(),
+            key: (process.env[BROWSERSTACK_ENV.KEY] ?? '').trim(),
         };
         console.error(`BrowserStack run failed: ${redactSecrets(message, credentials)}`);
         process.exitCode = 1;

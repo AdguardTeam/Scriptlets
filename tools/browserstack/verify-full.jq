@@ -1,0 +1,16 @@
+(.mode == "full")
+and (.error == null)
+and (.pageCount > 0)
+and ((.targets | length) == 8)
+and (. as $run | all($run.targets[];
+  ((.status == "passed") or (.status == "skipped"))
+  and (.error == null)
+  and (.actualBrowserVersion != null)
+  and (.durationMs > 0)
+  and ((.sessionIds | length) > 0)
+  and ((.pages | length) == $run.pageCount)
+  and all(.pages[];
+    ((.status == "passed") or (.status == "skipped"))
+    and (.error == null)
+  )
+))

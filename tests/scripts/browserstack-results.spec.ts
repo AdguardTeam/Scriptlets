@@ -24,6 +24,7 @@ import {
     type ReporterResult,
     type ReporterTest,
     type RunReport,
+    type Status,
     type TargetReport,
 } from '../../tools/browserstack/types';
 
@@ -61,11 +62,11 @@ const createSkippedTest = (
 
 const createPage = (
     fileName: string,
-    status: string = STATUS.PASSED,
+    status: Status = STATUS.PASSED,
     overrides: Partial<PageResult> = {},
 ): PageResult => ({
     fileName,
-    status: status as PageResult['status'],
+    status,
     modules: [createModule('module', STATUS.PASSED)],
     tests: { test: createTest('test') },
     summary: { passed: 1, failed: 0, skipped: 0 },
@@ -113,7 +114,7 @@ describe('BrowserStack results', () => {
         expect(result.tests['1-2'].skipReason).toBeNull();
     });
 
-    it('marks a page skipped when only skipped tests or modules remain', () => {
+    it('marks a page skipped when nothing failed and at least one test or module is skipped', () => {
         const withSkippedTests = aggregatePageResult('skipped.html', {
             moduleEnds: [createModule('module')],
             testEnds: {
@@ -426,8 +427,9 @@ describe('BrowserStack results', () => {
             [passedPage, skippedPage, failedPage, infraPage],
         );
         expect(summary).toContain(`Target ${target.id} failed`);
-        expect(summary).toContain('broken.html (failed: Page broken.html failed: test "x" (failed))');
-        expect(summary).toContain('infra.html (infra: session lost)');
+        expect(summary).toContain('broken.html (failed)');
+        expect(summary).toContain('infra.html (infra)');
+        expect(summary).not.toContain('Page broken.html failed');
         expect(summary).not.toContain('ok.html');
         expect(summary).not.toContain('skip.html');
 
@@ -435,7 +437,7 @@ describe('BrowserStack results', () => {
         expect(noPages).toContain(`Target ${target.id} failed`);
     });
 
-    it('redacts credentials in skipReason and summary', async () => {
+    it('redacts credentials in page and test skip reasons while keeping summary counters', async () => {
         const credentials = {
             user: 'user-secret',
             key: 'key-secret',
@@ -574,7 +576,7 @@ describe('BrowserStack results', () => {
         const report: RunReport = {
             mode: RUN_MODE.FULL,
             durationMs: 1000,
-            pageCount: targets.reduce((count, target) => count + target.pages.length, 0),
+            pageCount: 1,
             concurrency: 1,
             targets,
             summary: buildRunSummary(targets),
@@ -597,6 +599,15 @@ describe('BrowserStack results', () => {
             const failed = formatTargetReport(errorTargets[0], credentials);
             expect(failed).toContain('edge-latest failed');
             expect(failed).toContain('✕ failed.html (failed)');
+
+            const failedWithSkippedTest = makeTarget(2, STATUS.FAILED, [
+                createPage('failed-with-skip.html', STATUS.FAILED, {
+                    skipReason: 'not supported',
+                    error: 'failed',
+                }),
+            ]);
+            expect(formatTargetReport(failedWithSkippedTest, credentials))
+                .toContain('skip reason: not supported');
         } finally {
             kleur.enabled = previousKleurEnabled;
         }
@@ -606,36 +617,37 @@ describe('BrowserStack results', () => {
         const target = BROWSERSTACK_TARGETS[0];
         const passedPage = createPage('passed.html', STATUS.PASSED);
         const skippedPage = createPage('skipped.html', STATUS.SKIPPED);
+        const targets: TargetReport[] = [
+            {
+                target,
+                status: STATUS.PASSED,
+                sessionIds: ['session-1'],
+                actualBrowserVersion: '55.0.2883.87',
+                attempts: 1,
+                durationMs: 100,
+                pages: [passedPage],
+                summary: buildTargetSummary([passedPage]),
+                error: null,
+            },
+            {
+                target: BROWSERSTACK_TARGETS[1],
+                status: STATUS.SKIPPED,
+                sessionIds: ['session-2'],
+                actualBrowserVersion: '131.0',
+                attempts: 1,
+                durationMs: 100,
+                pages: [skippedPage],
+                summary: buildTargetSummary([skippedPage]),
+                error: null,
+            },
+        ];
         const report: RunReport = {
             mode: RUN_MODE.FULL,
             durationMs: 60000,
-            pageCount: 2,
+            pageCount: 1,
             concurrency: 1,
-            targets: [
-                {
-                    target,
-                    status: STATUS.PASSED,
-                    sessionIds: ['session-1'],
-                    actualBrowserVersion: '55.0.2883.87',
-                    attempts: 1,
-                    durationMs: 100,
-                    pages: [passedPage],
-                    summary: buildTargetSummary([passedPage]),
-                    error: null,
-                },
-                {
-                    target: BROWSERSTACK_TARGETS[1],
-                    status: STATUS.SKIPPED,
-                    sessionIds: ['session-2'],
-                    actualBrowserVersion: '131.0',
-                    attempts: 1,
-                    durationMs: 100,
-                    pages: [skippedPage],
-                    summary: buildTargetSummary([skippedPage]),
-                    error: null,
-                },
-            ],
-            summary: buildRunSummary([]),
+            targets,
+            summary: buildRunSummary(targets),
         };
         expect(() => assertRunPassed(report)).not.toThrow();
     });
@@ -718,15 +730,7 @@ describe('BrowserStack results', () => {
             os: 'Windows',
             osVersion: '10',
         };
-        const passedPage: PageResult = {
-            fileName: 'helpers-noop.html',
-            status: STATUS.PASSED,
-            modules: [createModule('module')],
-            tests: { test: createTest('test') },
-            summary: { passed: 1, failed: 0, skipped: 0 },
-            skipReason: null,
-            error: null,
-        };
+        const passedPage = createPage('helpers-noop.html');
         const targetReport: TargetReport = {
             target,
             status: STATUS.PASSED,
@@ -757,15 +761,7 @@ describe('BrowserStack results', () => {
             os: 'Windows',
             osVersion: '10',
         };
-        const passedPage: PageResult = {
-            fileName: 'helpers-noop.html',
-            status: STATUS.PASSED,
-            modules: [createModule('module')],
-            tests: { test: createTest('test') },
-            summary: { passed: 1, failed: 0, skipped: 0 },
-            skipReason: null,
-            error: null,
-        };
+        const passedPage = createPage('helpers-noop.html');
         const failedPage: PageResult = {
             fileName: 'stale-failure.html',
             status: STATUS.FAILED,
@@ -809,15 +805,7 @@ describe('BrowserStack results', () => {
         };
         expect(() => assertRunPassed(report)).toThrow(/no targets were executed/);
 
-        const passedPage: PageResult = {
-            fileName: 'helpers-noop.html',
-            status: STATUS.PASSED,
-            modules: [createModule('module')],
-            tests: { test: createTest('test') },
-            summary: { passed: 1, failed: 0, skipped: 0 },
-            skipReason: null,
-            error: null,
-        };
+        const passedPage = createPage('helpers-noop.html');
         const targetReport: TargetReport = {
             target: BROWSERSTACK_TARGETS[0],
             status: STATUS.PASSED,

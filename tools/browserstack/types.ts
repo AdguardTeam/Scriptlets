@@ -24,9 +24,9 @@ export interface BrowserStackCredentials {
 }
 
 /**
- * Module result emitted by js-reporters.
+ * Common fields of module and test results emitted by js-reporters.
  */
-export interface ReporterModule {
+export interface ReporterEntry {
     name: string;
     status: string;
     runtime: number | null;
@@ -34,14 +34,20 @@ export interface ReporterModule {
 }
 
 /**
+ * Module result emitted by js-reporters.
+ */
+export interface ReporterModule extends ReporterEntry {}
+
+/**
  * Test result emitted by js-reporters.
  */
-export interface ReporterTest {
-    name: string;
+export interface ReporterTest extends ReporterEntry {
     fullName: string[];
-    status: string;
-    runtime: number | null;
-    errors: unknown[];
+    /**
+     * Reason saved on the page by `skipTest()` and added to the reporter result
+     * by `READ_REPORTER_SCRIPT`, not emitted by js-reporters. `null` when no
+     * reason was stored.
+     */
     skipReason: string | null;
 }
 
@@ -57,10 +63,7 @@ export interface TestSummary {
 /**
  * Counts of page or target results by status.
  */
-export interface StatusSummary {
-    passed: number;
-    failed: number;
-    skipped: number;
+export interface StatusSummary extends TestSummary {
     infra: number;
     timeout: number;
     notRun: number;
@@ -77,10 +80,8 @@ export interface TargetSummary {
 /**
  * Summary of targets, pages and tests of a complete run.
  */
-export interface RunSummary {
+export interface RunSummary extends TargetSummary {
     targets: StatusSummary;
-    pages: StatusSummary;
-    tests: TestSummary;
 }
 
 /**
@@ -130,8 +131,9 @@ export interface RunReport {
     targets: TargetReport[];
     summary: RunSummary;
     /**
-     * Run-level error which happened outside target results, e.g. cleanup or
-     * timeout calculation. Missing or null when the run had no such error.
+     * Run-level error which happened outside target results, e.g. server or
+     * tunnel startup failure, cleanup failure, or an expired watchdog. Missing
+     * or null when the run had no such error.
      */
     error?: string | null;
 }

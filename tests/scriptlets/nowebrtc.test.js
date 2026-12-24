@@ -28,10 +28,13 @@ const testPeerConfig = {
     iceServers: [testServerConfig],
 };
 
-const isSupported = typeof window.RTCPeerConnection !== 'undefined';
+const rtcPeerConnectionName = typeof window.RTCPeerConnection !== 'undefined'
+    ? 'RTCPeerConnection'
+    : 'webkitRTCPeerConnection';
+const isSupported = typeof window[rtcPeerConnectionName] !== 'undefined';
 
 if (!isSupported) {
-    skipTest(name, 'unsupported', 'RTCPeerConnection is not supported');
+    skipTest(name, 'unsupported', 'RTCPeerConnection and webkitRTCPeerConnection are not supported');
 } else {
     test('Checking if alias name works', (assert) => {
         const adgParams = {
@@ -54,7 +57,7 @@ if (!isSupported) {
     test('RTCPeerConnection without config', (assert) => {
         runScriptlet(name);
 
-        const localConnection = new RTCPeerConnection();
+        const localConnection = new window[rtcPeerConnectionName]();
         const sendChannel = localConnection.createDataChannel('sendChannel');
 
         assert.strictEqual(window.hit, 'FIRED');
@@ -64,7 +67,7 @@ if (!isSupported) {
     test('RTCPeerConnection with config', (assert) => {
         runScriptlet(name);
 
-        const testPeer = new RTCPeerConnection(testPeerConfig);
+        const testPeer = new window[rtcPeerConnectionName](testPeerConfig);
         const dataChannel = testPeer.createDataChannel('', {
             reliable: true,
         });
@@ -91,7 +94,7 @@ if (!isSupported) {
         runScriptlet(name);
 
         // eslint-disable-next-line no-unused-vars
-        const testPeer = new RTCPeerConnection(testPeerConfig);
+        const testPeer = new window[rtcPeerConnectionName](testPeerConfig);
 
         assert.strictEqual(window.hit, 'FIRED', 'hit fired');
     });

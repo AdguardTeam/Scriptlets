@@ -26,7 +26,7 @@ const clearStorageItem = (iName) => {
 };
 
 if (isSafariBrowser()) {
-    skipTest(name, 'unsupported', 'Storage scriptlets are not supported in Safari');
+    skipTest(name, 'unsupported', 'The tests are disabled in Safari');
 } else {
     test('Set sessionStorage item', (assert) => {
         let iName = '__test-item_true';

@@ -10,6 +10,8 @@ import {
     useUnreadableStackTrace,
     sleep,
     skipTest,
+    IS_PROXY_SUPPORTED,
+    PROXY_SKIP_REASON,
 } from '../helpers';
 
 const { test, module } = QUnit;
@@ -73,7 +75,7 @@ const sendAndWaitForLoad = (xhr) => {
     return loaded;
 };
 
-const isSupported = typeof Proxy !== 'undefined';
+const isSupported = IS_PROXY_SUPPORTED;
 
 if (isSupported) {
     test('Checking if alias name works', (assert) => {
@@ -1589,5 +1591,5 @@ if (isSupported) {
         assert.ok(Array.isArray(xhr.response.nested), 'Other content is kept');
     });
 } else {
-    skipTest(name, 'unsupported', 'Proxy is not supported');
+    skipTest(name, 'unsupported', PROXY_SKIP_REASON);
 }

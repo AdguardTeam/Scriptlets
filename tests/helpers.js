@@ -1,3 +1,38 @@
+import { SKIP_REASON_SEPARATOR } from './skip-reason';
+
+/**
+ * Whether the browser supports fetch, Proxy and Response.
+ */
+export const IS_FETCH_PROXY_RESPONSE_SUPPORTED = typeof fetch !== 'undefined'
+    && typeof Proxy !== 'undefined'
+    && typeof Response !== 'undefined';
+
+/**
+ * Skip reason for browsers without fetch, Proxy or Response.
+ */
+export const FETCH_PROXY_RESPONSE_SKIP_REASON = 'fetch, Proxy or Response is not supported';
+
+/**
+ * Whether the browser supports Proxy.
+ */
+export const IS_PROXY_SUPPORTED = typeof Proxy !== 'undefined';
+
+/**
+ * Skip reason for browsers without Proxy.
+ */
+export const PROXY_SKIP_REASON = 'Proxy is not supported';
+
+/**
+ * Whether Element.prototype.attachShadow is a function.
+ */
+export const IS_ATTACH_SHADOW_SUPPORTED = typeof Element !== 'undefined'
+    && typeof Element.prototype.attachShadow === 'function';
+
+/**
+ * Skip reason for browsers without Element.prototype.attachShadow.
+ */
+export const ATTACH_SHADOW_SKIP_REASON = 'Element.prototype.attachShadow is not supported';
+
 export const clearGlobalProps = (...props) => {
     props.forEach((prop) => {
         try {
@@ -672,6 +707,7 @@ export const recordPageEffects = () => {
             replace(performance, 'clearResourceTimings', {
                 writable: true,
                 value: function clearResourceTimings(...args) {
+                    recordResourceTimingEntries();
                     previousResourceTimingKeys = [];
                     return nativeClearResourceTimings.apply(this, args);
                 },
@@ -1131,7 +1167,7 @@ export const checkAttrErrorForOneElement = (assert, name) => {
 
 /**
  * Registers a skipped QUnit test and stores its skip reason by the full test
- * name, which is the module path and test name joined with ` > `.
+ * name, which is the module path and test name joined with `SKIP_REASON_SEPARATOR`.
  *
  * @param {string} modulePath module path
  * @param {string} testName test name
@@ -1144,7 +1180,7 @@ export const skipTest = (modulePath, testName, reason) => {
         // eslint-disable-next-line no-underscore-dangle
         window.__skipReasons = {};
     }
-    const key = `${modulePath} > ${testName}`;
+    const key = `${modulePath}${SKIP_REASON_SEPARATOR}${testName}`;
     // eslint-disable-next-line no-underscore-dangle
     if (Object.prototype.hasOwnProperty.call(window.__skipReasons, key)) {
         throw new Error(`Duplicate skipped test "${key}"`);
