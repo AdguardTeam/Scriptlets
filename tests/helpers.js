@@ -471,7 +471,7 @@ export const stubReadyState = (state) => {
 /**
  * Whether the browser can observe resource timing entries with `PerformanceObserver`.
  */
-export const HAS_RESOURCE_OBSERVER = (() => {
+export const HAS_RESOURCE_OBSERVER = /* #__PURE__ */ (() => {
     if (typeof window === 'undefined' || typeof window.PerformanceObserver !== 'function') {
         return false;
     }
