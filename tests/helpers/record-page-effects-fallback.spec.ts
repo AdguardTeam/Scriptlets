@@ -85,7 +85,9 @@ describe('recordPageEffects resource timing fallback', () => {
             writable: true,
             value: getEntriesByType,
         });
-        const clearResourceTimings = vi.fn();
+        const clearResourceTimings = vi.fn(() => {
+            entries.length = 0;
+        });
         setDescriptor(performance, 'clearResourceTimings', {
             writable: true,
             value: clearResourceTimings,
@@ -166,6 +168,49 @@ describe('recordPageEffects resource timing fallback', () => {
         const recorder = helpers.recordPageEffects();
 
         entries.push({ name: url, startTime: null }, { name: url, startTime: null });
+        expect(recorder.getRecords()).toEqual([`resource:${url}`, `resource:${url}`]);
+        expect(recorder.getRecords()).toEqual([`resource:${url}`, `resource:${url}`]);
+        recorder.stop();
+    });
+
+    it('records a reloaded URL after clearResourceTimings with equal or increased buffer counts', async () => {
+        const url = 'https://example.com/cleared.js';
+        const entries: ResourceTimingEntry[] = [];
+        const { clearResourceTimings, helpers } = await setupFallback(entries);
+        const recorder = helpers.recordPageEffects();
+
+        entries.push({ name: url });
+        expect(recorder.getRecords()).toEqual([`resource:${url}`]);
+
+        performance.clearResourceTimings();
+        entries.push({ name: url });
+        expect(recorder.getRecords()).toEqual([`resource:${url}`, `resource:${url}`]);
+
+        performance.clearResourceTimings();
+        entries.push({ name: url }, { name: url });
+        expect(recorder.getRecords()).toEqual([
+            `resource:${url}`,
+            `resource:${url}`,
+            `resource:${url}`,
+            `resource:${url}`,
+        ]);
+        expect(recorder.getRecords()).toEqual([
+            `resource:${url}`,
+            `resource:${url}`,
+            `resource:${url}`,
+            `resource:${url}`,
+        ]);
+        expect(clearResourceTimings).toHaveBeenCalledTimes(2);
+        recorder.stop();
+    });
+
+    it('records two entries with the same name and startTime', async () => {
+        const url = 'https://example.com/same-start-time.js';
+        const entries: ResourceTimingEntry[] = [];
+        const { helpers } = await setupFallback(entries);
+        const recorder = helpers.recordPageEffects();
+
+        entries.push({ name: url, startTime: 5 }, { name: url, startTime: 5 });
         expect(recorder.getRecords()).toEqual([`resource:${url}`, `resource:${url}`]);
         expect(recorder.getRecords()).toEqual([`resource:${url}`, `resource:${url}`]);
         recorder.stop();

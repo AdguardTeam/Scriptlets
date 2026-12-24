@@ -547,27 +547,22 @@ export const recordPageEffects = () => {
         typeof entry.startTime === 'number' && Number.isFinite(entry.startTime)
     );
     /**
-     * Returns the deduplication key of an entry with a numeric start time.
+     * Returns the keys of the current resource timing buffer slice: name and start time
+     * for entries with a numeric start time, or name and position in the slice otherwise.
      *
-     * @param {PerformanceEntry} entry Resource timing entry.
-     * @returns {string} Key of the entry.
+     * @returns {Array<{ name: string, key: string }>} Entries of the slice with keys.
      */
-    const getStartTimeKey = (entry) => JSON.stringify([entry.name, entry.startTime]);
-    // seen entries with a numeric start time, and counts of entries without it in the last read buffer
-    const seenResourceStartTimeKeys = new Set();
-    const lastResourceTimingCounts = new Map();
-    if (!HAS_RESOURCE_OBSERVER && HAS_RESOURCE_TIMING) {
-        performance.getEntriesByType('resource').forEach((entry) => {
-            if (hasNumericStartTime(entry)) {
-                seenResourceStartTimeKeys.add(getStartTimeKey(entry));
-            } else {
-                lastResourceTimingCounts.set(
-                    entry.name,
-                    (lastResourceTimingCounts.get(entry.name) || 0) + 1,
-                );
-            }
-        });
-    }
+    const getResourceTimingSnapshot = () => {
+        return performance.getEntriesByType('resource').map((entry, index) => ({
+            name: entry.name,
+            key: hasNumericStartTime(entry)
+                ? JSON.stringify([entry.name, entry.startTime])
+                : JSON.stringify([entry.name, null, index]),
+        }));
+    };
+    let previousResourceTimingKeys = !HAS_RESOURCE_OBSERVER && HAS_RESOURCE_TIMING
+        ? getResourceTimingSnapshot().map(({ key }) => key)
+        : [];
     const record = (label) => () => {
         records.push(label);
     };
@@ -617,47 +612,31 @@ export const recordPageEffects = () => {
         entries.forEach((entry) => resources.push(`resource:${entry.name}`));
     };
     /**
-     * Records resource timing entries which are new since the last read, so a
-     * repeated read does not duplicate an entry, while a new load of the same URL is recorded.
-     * Entries without a numeric start time are matched by their count in the buffer: when the
-     * count decreases, the buffer was cleared and the count of the name starts again.
+     * Records entries of the current resource timing buffer slice which are missing from the
+     * previous slice multiset, so repeated reads do not duplicate entries while new loads are recorded.
      */
     const recordResourceTimingEntries = () => {
         if (!HAS_RESOURCE_TIMING) {
             return;
         }
-        const entries = performance.getEntriesByType('resource');
-        const currentCounts = new Map();
-        entries.forEach((entry) => {
-            if (!hasNumericStartTime(entry)) {
-                currentCounts.set(entry.name, (currentCounts.get(entry.name) || 0) + 1);
-            }
-        });
+        const snapshot = getResourceTimingSnapshot();
+        // a shorter buffer was cleared or truncated, so all its entries are new
+        const previousKeys = snapshot.length < previousResourceTimingKeys.length
+            ? []
+            : previousResourceTimingKeys;
         const previousCounts = new Map();
-        currentCounts.forEach((count, name) => {
-            const previousCount = lastResourceTimingCounts.get(name) || 0;
-            previousCounts.set(name, count < previousCount ? 0 : previousCount);
+        previousKeys.forEach((key) => {
+            previousCounts.set(key, (previousCounts.get(key) || 0) + 1);
         });
-        const occurrences = new Map();
-        entries.forEach((entry) => {
-            if (hasNumericStartTime(entry)) {
-                const key = getStartTimeKey(entry);
-                if (!seenResourceStartTimeKeys.has(key)) {
-                    seenResourceStartTimeKeys.add(key);
-                    resources.push(`resource:${entry.name}`);
-                }
-                return;
-            }
-            const occurrence = occurrences.get(entry.name) || 0;
-            occurrences.set(entry.name, occurrence + 1);
-            if (occurrence >= (previousCounts.get(entry.name) || 0)) {
-                resources.push(`resource:${entry.name}`);
+        const currentCounts = new Map();
+        snapshot.forEach(({ name, key }) => {
+            const occurrence = (currentCounts.get(key) || 0) + 1;
+            currentCounts.set(key, occurrence);
+            if (occurrence > (previousCounts.get(key) || 0)) {
+                resources.push(`resource:${name}`);
             }
         });
-        lastResourceTimingCounts.clear();
-        currentCounts.forEach((count, name) => {
-            lastResourceTimingCounts.set(name, count);
-        });
+        previousResourceTimingKeys = snapshot.map(({ key }) => key);
     };
     let observer;
     let resourceObserver;
@@ -687,6 +666,17 @@ export const recordPageEffects = () => {
                 records.push(`cookie:${value}`);
             },
         });
+        if (!HAS_RESOURCE_OBSERVER && HAS_RESOURCE_TIMING
+            && typeof performance.clearResourceTimings === 'function') {
+            const nativeClearResourceTimings = performance.clearResourceTimings;
+            replace(performance, 'clearResourceTimings', {
+                writable: true,
+                value: function clearResourceTimings(...args) {
+                    previousResourceTimingKeys = [];
+                    return nativeClearResourceTimings.apply(this, args);
+                },
+            });
+        }
         observer = new MutationObserver(recordNodes);
         // the document, so that a replaced root element is recorded as well
         observer.observe(document, { childList: true, subtree: true });
