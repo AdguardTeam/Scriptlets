@@ -4,6 +4,7 @@ import {
     clearGlobalProps,
     isSafariBrowser,
     skipTest,
+    SAFARI_STORAGE_SKIP_REASON,
 } from '../helpers';
 
 const { test, module } = QUnit;
@@ -26,7 +27,7 @@ const clearStorageItem = (iName) => {
 };
 
 if (isSafariBrowser()) {
-    skipTest(name, 'unsupported', 'The tests are disabled in Safari');
+    skipTest(name, 'unsupported', SAFARI_STORAGE_SKIP_REASON);
 } else {
     test('Set localStorage item', (assert) => {
         let iName = '__test-item_true';

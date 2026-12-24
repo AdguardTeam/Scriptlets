@@ -1084,7 +1084,9 @@ test('Data.retrieveDataFromRemoteSource() returns as the engine when its request
     assert.strictEqual(Data.retrieveDataFromRemoteSource([], failing), undefined, 'error is caught at once');
 });
 
-test('Core.runWhenElementPresent() and runWhenConditionTrue() handle invalid and valid arguments', async (assert) => {
+const shadowArgumentsTestName = 'Core.runWhenElementPresent(), runWhenConditionTrue() and '
+    + 'runWhenShadowRootElementPresent() handle invalid and valid arguments';
+test(shadowArgumentsTestName, async (assert) => {
     runRedirect();
     const { Core } = window.Kameleoon.API;
     const NativeObserver = window.MutationObserver;
@@ -1147,7 +1149,7 @@ test('Core.runWhenElementPresent() and runWhenConditionTrue() handle invalid and
 testIf(
     hasAttachShadow,
     name,
-    'Core.runWhenShadowRootElementPresent() handles invalid and valid arguments',
+    'Core.runWhenShadowRootElementPresent() handles valid arguments',
     attachShadowSkipReason,
     async (assert) => {
         runRedirect();

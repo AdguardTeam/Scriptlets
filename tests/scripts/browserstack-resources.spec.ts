@@ -972,14 +972,15 @@ describe('BrowserStack resources', () => {
 
         const targetText = formatTargetReport(targetReport, credentials);
         const runText = formatRunReport(runReport, credentials);
-        [targetText, runText].forEach((text) => {
-            expect(text).not.toContain(credentials.user);
-            expect(text).not.toContain(credentials.key);
-            expect(text).toContain('[REDACTED]');
-        });
+        expect(targetText).not.toContain(credentials.user);
+        expect(targetText).not.toContain(credentials.key);
+        expect(targetText).toContain('[REDACTED]');
         expect(targetText).toContain(targetReport.target.id);
         expect(targetText).toContain('helpers-noop.html');
+        expect(runText).not.toContain(credentials.user);
+        expect(runText).not.toContain(credentials.key);
         expect(runText).toContain('BrowserStack smoke run');
+        expect(runText).not.toContain(targetReport.target.id);
 
         const outputDir = makeTempDir();
         await writeRunReport(runReport, outputDir, credentials);

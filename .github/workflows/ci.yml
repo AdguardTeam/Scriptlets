@@ -143,7 +143,7 @@ jobs:
           fi
           if ! jq -e -f tools/browserstack/verify-smoke.jq "$report" > /dev/null; then
             echo "::error::BrowserStack smoke run failed; see the browserstack-smoke artifact"
-            jq -r -f tools/browserstack/diagnose-smoke.jq "$report" || true
+            jq -r --argjson accepted '["passed"]' -f tools/browserstack/diagnose.jq "$report" || true
             exit 1
           fi
           echo "watchdog-minutes=$(jq -r '."watchdog-minutes"' "$report")" >> "$GITHUB_OUTPUT"
@@ -209,6 +209,6 @@ jobs:
           fi
           if ! jq -e -f tools/browserstack/verify-full.jq "$report" > /dev/null; then
             echo "::error::BrowserStack full run failed; see the browserstack-results artifact"
-            jq -r -f tools/browserstack/diagnose-full.jq "$report" || true
+            jq -r --argjson accepted '["passed","skipped"]' -f tools/browserstack/diagnose.jq "$report" || true
             exit 1
           fi

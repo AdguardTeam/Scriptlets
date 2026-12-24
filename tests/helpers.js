@@ -33,6 +33,11 @@ export const IS_ATTACH_SHADOW_SUPPORTED = typeof Element !== 'undefined'
  */
 export const ATTACH_SHADOW_SKIP_REASON = 'Element.prototype.attachShadow is not supported';
 
+/**
+ * Skip reason for tests of scriptlets which do not run in Safari.
+ */
+export const SAFARI_STORAGE_SKIP_REASON = 'The tests are disabled in Safari';
+
 export const clearGlobalProps = (...props) => {
     props.forEach((prop) => {
         try {

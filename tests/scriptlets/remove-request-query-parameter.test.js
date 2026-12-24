@@ -27,9 +27,7 @@ const afterEach = () => {
 
 module(name, { beforeEach, afterEach });
 
-const isSupported = IS_PROXY_SUPPORTED;
-
-if (isSupported) {
+if (IS_PROXY_SUPPORTED) {
     test('XHR: remove single query parameter', async (assert) => {
         const METHOD = 'GET';
         const URL = '/test?utm=1';

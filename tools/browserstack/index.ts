@@ -280,6 +280,7 @@ export const executeRun = async (options: RunOptions): Promise<RunReport | null>
     let hardExitTimer: NodeJS.Timeout | null = null;
     let removeSignalHandlers: (() => void) | null = null;
     let watchdogTriggered = false;
+    let watchdogError: Error | null = null;
     let watchdogExpiredMessage = 'BrowserStack watchdog expired';
     let watchdogCancel: (() => void) | null = null;
     let runError: unknown;
@@ -299,6 +300,7 @@ export const executeRun = async (options: RunOptions): Promise<RunReport | null>
         watchdogCancel = startWatchdog(minutes * 60 * 1000, async () => {
             watchdogTriggered = true;
             watchdogExpiredMessage = `BrowserStack watchdog expired after ${minutes} minutes`;
+            watchdogError = new Error(watchdogExpiredMessage);
             process.exitCode = 1;
             console.log(watchdogExpiredMessage);
             requestShutdown(resources);
@@ -432,10 +434,11 @@ export const executeRun = async (options: RunOptions): Promise<RunReport | null>
     }
 
     const primaryError = runError;
+    let cleanupError: unknown;
     try {
         await cleanupResources(resources, runError);
-    } catch (cleanupError) {
-        runError = cleanupError;
+    } catch (caught) {
+        cleanupError = caught;
         cleanupFailed = cleanupError !== primaryError;
     } finally {
         stopWatchdogTimer();
@@ -449,13 +452,57 @@ export const executeRun = async (options: RunOptions): Promise<RunReport | null>
         }
     }
 
+    const watchdogFailure = watchdogTriggered ? watchdogError : null;
+    const primaryErrors: unknown[] = [];
+    if (primaryError !== undefined) {
+        primaryErrors.push(primaryError);
+    }
+    if (watchdogFailure !== null) {
+        primaryErrors.push(watchdogFailure);
+    }
+    if (cleanupFailed) {
+        const cleanupEntries = cleanupError instanceof AggregateError
+            ? cleanupError.errors
+            : [cleanupError];
+        if (primaryErrors.length === 0) {
+            runError = cleanupError;
+        } else if (
+            cleanupError instanceof AggregateError
+            && primaryErrors.every((entry) => cleanupEntries.includes(entry))
+        ) {
+            const extra = primaryErrors.filter((entry) => !cleanupEntries.includes(entry));
+            runError = extra.length === 0
+                ? cleanupError
+                : new AggregateError([...cleanupEntries, ...extra], 'BrowserStack cleanup failed');
+        } else {
+            const entries = [...primaryErrors];
+            cleanupEntries.forEach((entry) => {
+                if (!entries.includes(entry)) {
+                    entries.push(entry);
+                }
+            });
+            if (entries.length === 1) {
+                const [onlyError] = entries;
+                runError = onlyError;
+            } else {
+                runError = new AggregateError(entries, 'BrowserStack cleanup failed');
+            }
+        }
+    } else if (primaryError !== undefined) {
+        runError = primaryError;
+    } else if (watchdogFailure !== null) {
+        runError = watchdogFailure;
+    } else {
+        runError = undefined;
+    }
+
     const failRunAfterReport = async (error: unknown): Promise<RunReport | null> => {
         if (!report) {
             return null;
         }
         const message = getErrorMessage(error);
         report.error = message;
-        if (options.allowFailures || cleanupFailed) {
+        if (options.allowFailures || cleanupFailed || watchdogFailure !== null) {
             try {
                 await writeRunReport(report, options.outputDir, credentials, lastTimeouts);
             } catch (writeError) {
@@ -481,13 +528,6 @@ export const executeRun = async (options: RunOptions): Promise<RunReport | null>
         }
         // eslint-disable-next-line @typescript-eslint/no-throw-literal
         throw runError;
-    }
-    if (watchdogTriggered) {
-        const swallowed = await failRunAfterReport(new Error(watchdogExpiredMessage));
-        if (swallowed) {
-            return swallowed;
-        }
-        throw new Error(watchdogExpiredMessage);
     }
     if (!report) {
         throw new Error('BrowserStack run did not produce a report');

@@ -78,9 +78,7 @@ const sendAndWaitForLoad = (xhr) => {
     return loaded;
 };
 
-const isSupported = IS_PROXY_SUPPORTED;
-
-if (isSupported) {
+if (IS_PROXY_SUPPORTED) {
     test('sets an existing property in xhr json response', async (assert) => {
         runScriptlet(name, ['b2', 'changed', '', 'test01']);
 

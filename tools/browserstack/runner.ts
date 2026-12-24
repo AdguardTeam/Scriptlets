@@ -1,7 +1,7 @@
 import { error, type WebDriver } from 'selenium-webdriver';
 
 import { SKIP_REASON_SEPARATOR } from '../../tests/skip-reason';
-import { PAGE_TIMEOUT_MS } from './config';
+import { MAX_CONSECUTIVE_TIMEOUTS, PAGE_TIMEOUT_MS } from './config';
 import { STATUS } from './constants';
 import { createNotRunTargetReport, getErrorMessage } from './helpers';
 import {
@@ -25,12 +25,6 @@ import {
     type ReporterResult,
     type TargetReport,
 } from './types';
-
-/**
- * Maximum number of consecutive page timeouts before a target is stopped with
- * its remaining pages left not-run.
- */
-export const MAX_CONSECUTIVE_TIMEOUTS = 3;
 
 /**
  * ES5 readiness check for old browsers: QUnit, Sinon and js-reporters are
@@ -248,6 +242,7 @@ export const runTarget = async (
     };
     let failure: unknown = null;
     let forceFailed = false;
+    let consecutiveTimeouts = 0;
 
     const finish = (): TargetReport => {
         report.durationMs = Date.now() - startedAt;
@@ -326,7 +321,6 @@ export const runTarget = async (
                     report.actualBrowserVersion = actualVersion;
                 }
 
-                let consecutiveTimeouts = 0;
                 for (let index = startIndex; index < files.length; index += 1) {
                     if (!shouldContinue()) {
                         throw createShutdownError();
@@ -382,6 +376,12 @@ export const runTarget = async (
                 }
             }
 
+            if (attemptError && closeError) {
+                throw new AggregateError(
+                    [attemptError, closeError],
+                    `BrowserStack session for ${target.id} failed and its teardown failed`,
+                );
+            }
             if (attemptError) {
                 // eslint-disable-next-line @typescript-eslint/no-throw-literal
                 throw attemptError;

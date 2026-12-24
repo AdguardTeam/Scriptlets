@@ -6,10 +6,9 @@ import {
     vi,
 } from 'vitest';
 
-import { BROWSERSTACK_TARGETS, PAGE_TIMEOUT_MS } from '../../tools/browserstack/config';
+import { BROWSERSTACK_TARGETS, MAX_CONSECUTIVE_TIMEOUTS, PAGE_TIMEOUT_MS } from '../../tools/browserstack/config';
 import { STATUS } from '../../tools/browserstack/constants';
 import {
-    MAX_CONSECUTIVE_TIMEOUTS,
     PAGE_READINESS_SCRIPT,
     READ_REPORTER_SCRIPT,
     runPage,
@@ -102,7 +101,7 @@ interface FakeDriverOptions {
     noSessionId?: boolean;
     sessionBrowserVersion?: string | null;
     driverBrowserVersion?: string | null;
-    readiness?: () => boolean;
+    readiness?: (fileName: string) => boolean;
     onGet?: (url: string) => void | Promise<void>;
     onReadReporter?: (
         fileName: string,
@@ -110,7 +109,6 @@ interface FakeDriverOptions {
     ) => ReporterResult | null | undefined | Promise<ReporterResult | null | undefined>;
     quitError?: Error;
     setTimeoutsError?: Error;
-    waitError?: () => Error;
 }
 
 const createFakeDriver = (options: FakeDriverOptions = {}) => {
@@ -151,16 +149,14 @@ const createFakeDriver = (options: FakeDriverOptions = {}) => {
             waitCalls.push({ timeout, message });
             const result = await condition();
             if (!result) {
-                throw options.waitError
-                    ? options.waitError()
-                    : new error.TimeoutError(message ?? 'timeout');
+                throw new error.TimeoutError(message ?? 'timeout');
             }
             return result;
         }),
         executeScript: vi.fn(async (script: string) => {
             executeScriptCalls.push(script);
             if (script === PAGE_READINESS_SCRIPT) {
-                return options.readiness ? options.readiness() : true;
+                return options.readiness ? options.readiness(currentFileName) : true;
             }
             if (script === READ_REPORTER_SCRIPT) {
                 if (options.onReadReporter) {
@@ -615,14 +611,9 @@ describe('BrowserStack runner', () => {
     });
 
     it('does not rerun failed or timed-out pages when retrying after a lost session', async () => {
-        let currentFileName = '';
         const fakeOne = createFakeDriver({
             sessionId: 'session-1',
-            onGet: (url) => {
-                const segments = url.split('/');
-                currentFileName = segments[segments.length - 1] || '';
-            },
-            readiness: () => currentFileName !== 'b.html',
+            readiness: (fileName) => fileName !== 'b.html',
             onReadReporter: (fileName) => {
                 if (fileName === 'a.html') {
                     return failedReporter(STATUS.FAILED);
@@ -878,13 +869,8 @@ describe('BrowserStack runner', () => {
     });
 
     it('marks a timed out page as timeout and continues in the same session', async () => {
-        let currentFileName = '';
         const fake = createFakeDriver({
-            onGet: (url) => {
-                const segments = url.split('/');
-                currentFileName = segments[segments.length - 1] || '';
-            },
-            readiness: () => currentFileName !== 'b.html',
+            readiness: (fileName) => fileName !== 'b.html',
         });
         const session = createFakeSession(fake);
         const createDriver = vi.fn(async () => session);
@@ -932,14 +918,13 @@ describe('BrowserStack runner', () => {
     });
 
     it('marks a page timeout when readiness script times out with ScriptTimeoutError', async () => {
-        let currentFileName = '';
         const fake = createFakeDriver({
-            onGet: (url) => {
-                const segments = url.split('/');
-                currentFileName = segments[segments.length - 1] || '';
+            readiness: (fileName) => {
+                if (fileName === 'b.html') {
+                    throw new error.ScriptTimeoutError('readiness script timeout');
+                }
+                return true;
             },
-            readiness: () => currentFileName !== 'b.html',
-            waitError: () => new error.ScriptTimeoutError('readiness script timeout'),
         });
         const session = createFakeSession(fake);
         const createDriver = vi.fn(async () => session);
@@ -965,13 +950,8 @@ describe('BrowserStack runner', () => {
     });
 
     it('stops a target after consecutive page timeouts and leaves remaining pages not-run', async () => {
-        let currentFileName = '';
         const fake = createFakeDriver({
-            onGet: (url) => {
-                const segments = url.split('/');
-                currentFileName = segments[segments.length - 1] || '';
-            },
-            readiness: () => !['b.html', 'c.html', 'd.html'].includes(currentFileName),
+            readiness: (fileName) => !['b.html', 'c.html', 'd.html'].includes(fileName),
         });
         const session = createFakeSession(fake);
         const createDriver = vi.fn(async () => session);
@@ -1007,20 +987,15 @@ describe('BrowserStack runner', () => {
     });
 
     it('does not count page timeouts separated by passed pages as consecutive', async () => {
-        let currentFileName = '';
         const fake = createFakeDriver({
-            onGet: (url) => {
-                const segments = url.split('/');
-                currentFileName = segments[segments.length - 1] || '';
-            },
-            readiness: () => !['a.html', 'c.html', 'e.html'].includes(currentFileName),
+            readiness: (fileName) => !['a.html', 'c.html', 'e.html'].includes(fileName),
         });
         const session = createFakeSession(fake);
         const createDriver = vi.fn(async () => session);
 
         const result = await runTarget(
             target,
-            ['a.html', 'b.html', 'c.html', 'd.html', 'e.html'],
+            ['a.html', 'b.html', 'c.html', 'd.html', 'e.html', 'f.html'],
             'http://127.0.0.1:1234',
             createDriver,
         );
@@ -1033,9 +1008,57 @@ describe('BrowserStack runner', () => {
             STATUS.TIMEOUT,
             STATUS.PASSED,
             STATUS.TIMEOUT,
+            STATUS.PASSED,
         ]);
-        expect(fake.getCalls).toHaveLength(5);
+        expect(fake.getCalls).toHaveLength(6);
         expect(createDriver).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the consecutive timeout count across session loss retries', async () => {
+        const firstFake = createFakeDriver({
+            sessionId: 'session-1',
+            readiness: (fileName) => !['a.html', 'b.html'].includes(fileName),
+            onReadReporter: (fileName) => {
+                if (fileName === 'c.html') {
+                    throw new error.NoSuchSessionError('lost session');
+                }
+                return passedReporter();
+            },
+        });
+        const secondFake = createFakeDriver({
+            sessionId: 'session-2',
+            readiness: (fileName) => !['c.html', 'd.html', 'e.html'].includes(fileName),
+        });
+        const sessions = [createFakeSession(firstFake), createFakeSession(secondFake)];
+        const createDriver = vi.fn(async () => {
+            const next = sessions.shift();
+            if (!next) {
+                throw new Error('unexpected session');
+            }
+            return next;
+        });
+
+        const result = await runTarget(
+            target,
+            ['a.html', 'b.html', 'c.html', 'd.html', 'e.html'],
+            'http://127.0.0.1:1234',
+            createDriver,
+        );
+
+        expect(result.status).toBe(STATUS.NOT_RUN);
+        expect(result.attempts).toBe(2);
+        expect(result.error).toMatch(
+            new RegExp(`stopped after ${MAX_CONSECUTIVE_TIMEOUTS} consecutive page timeouts`),
+        );
+        expect(result.pages.map((page) => page.status)).toEqual([
+            STATUS.TIMEOUT,
+            STATUS.TIMEOUT,
+            STATUS.TIMEOUT,
+            STATUS.NOT_RUN,
+            STATUS.NOT_RUN,
+        ]);
+        expect(secondFake.getCalls).toEqual(['http://127.0.0.1:1234/c.html']);
+        expect(createDriver).toHaveBeenCalledTimes(2);
     });
 
     it('marks all pages not-run and status not-run when session creation fails', async () => {
@@ -1214,6 +1237,33 @@ describe('BrowserStack runner', () => {
         expect(result.pages).toHaveLength(1);
         expect(result.pages[0].status).toBe(STATUS.FAILED);
         expect(result.pages[0].error).toMatch(/test "broken test" \(failed\)/);
+        expect(createDriver).toHaveBeenCalledTimes(1);
+        expect(session.close).toHaveBeenCalledTimes(1);
+    });
+
+    it('includes a quit failure in the error of a failed driver attempt', async () => {
+        const fake = createFakeDriver({
+            onGet: () => {
+                throw new Error('load failed');
+            },
+        });
+        const session = createFakeSession(fake);
+        session.close.mockRejectedValueOnce(new Error('quit failed'));
+        const createDriver = vi.fn(async () => session);
+
+        const result = await runTarget(
+            target,
+            ['a.html'],
+            'http://127.0.0.1:1234',
+            createDriver,
+        );
+
+        expect(result.status).toBe(STATUS.INFRA);
+        expect(result.attempts).toBe(1);
+        expect(result.error).toMatch(/load failed/);
+        expect(result.error).toMatch(/quit failed/);
+        expect(result.pages[0].status).toBe(STATUS.INFRA);
+        expect(result.pages[0].error).toBe('load failed');
         expect(createDriver).toHaveBeenCalledTimes(1);
         expect(session.close).toHaveBeenCalledTimes(1);
     });

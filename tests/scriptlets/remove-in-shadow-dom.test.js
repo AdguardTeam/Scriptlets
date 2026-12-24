@@ -33,9 +33,7 @@ module(name, { beforeEach, afterEach });
 // some browsers do not support ShadowRoot
 // for example, Firefox 52
 // https://developer.mozilla.org/en-US/docs/Web/API/ShadowRoot
-const isSupported = IS_ATTACH_SHADOW_SUPPORTED;
-
-if (!isSupported) {
+if (!IS_ATTACH_SHADOW_SUPPORTED) {
     skipTest(name, 'unsupported', ATTACH_SHADOW_SKIP_REASON);
 } else {
     test('simple check', (assert) => {

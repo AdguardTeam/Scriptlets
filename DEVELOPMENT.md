@@ -148,9 +148,12 @@ secrets skip the run with a warning.
   manual full report check accepts `passed` and `skipped` targets and pages
   with null errors. Diagnostics print the run-level `error` as well as failed
   targets and pages.
-- With `--allow-failures`, a failed run writes the report with its error and
-  returns it. Without this flag, a cleanup error is still saved in the report
-  before the run throws.
+- `error` is set only for failures of the run itself, e.g. the tunnel, the
+  cleanup or the watchdog. Page and target errors are stored in
+  `pages[].error` and `target.error`; without `--allow-failures` the report does
+  not duplicate them. With `--allow-failures`, a failed run writes the report
+  and returns it. Without this flag, a run-level error is still saved in the
+  report before the run throws.
 
 ## Available Commands
 

@@ -73,6 +73,7 @@ export const MAX_CONCURRENCY = 1;
 export const MAX_ATTEMPTS = 3;
 export const SESSION_BUSY_RETRY_DELAY_MS = 10000;
 export const PAGE_TIMEOUT_MS = 120000;
+export const MAX_CONSECUTIVE_TIMEOUTS = 3;
 // BrowserStack Local can start slowly; the start callback timeout must cover
 // that without waiting for the whole run watchdog.
 export const TUNNEL_START_TIMEOUT_MS = 120000;

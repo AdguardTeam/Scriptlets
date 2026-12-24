@@ -36,7 +36,7 @@ export interface ReporterEntry {
 /**
  * Module result emitted by js-reporters.
  */
-export interface ReporterModule extends ReporterEntry {}
+export type ReporterModule = ReporterEntry;
 
 /**
  * Test result emitted by js-reporters.
@@ -132,8 +132,9 @@ export interface RunReport {
     summary: RunSummary;
     /**
      * Run-level error which happened outside target results, e.g. server or
-     * tunnel startup failure, cleanup failure, or an expired watchdog. Missing
-     * or null when the run had no such error.
+     * tunnel startup failure, cleanup failure, or an expired watchdog. When
+     * several occur, they are combined in an AggregateError. Missing or null
+     * when the run had no such error.
      */
     error?: string | null;
 }

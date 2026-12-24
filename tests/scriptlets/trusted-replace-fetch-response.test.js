@@ -30,9 +30,7 @@ const afterEach = () => {
 
 module(name, { beforeEach, afterEach });
 
-const isSupported = IS_FETCH_PROXY_RESPONSE_SUPPORTED;
-
-if (!isSupported) {
+if (!IS_FETCH_PROXY_RESPONSE_SUPPORTED) {
     skipTest(name, 'unsupported', FETCH_PROXY_RESPONSE_SKIP_REASON);
 } else {
     test('No arguments, no replacement, logging', async (assert) => {

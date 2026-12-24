@@ -31,10 +31,8 @@ const afterEach = () => {
 
 module(name, { beforeEach, afterEach });
 
-const isSupported = IS_FETCH_PROXY_RESPONSE_SUPPORTED;
-
 // TODO: add testcases with POST requests
-if (!isSupported) {
+if (!IS_FETCH_PROXY_RESPONSE_SUPPORTED) {
     skipTest(name, 'unsupported', FETCH_PROXY_RESPONSE_SKIP_REASON);
 } else {
     test('Checking if alias name works', (assert) => {

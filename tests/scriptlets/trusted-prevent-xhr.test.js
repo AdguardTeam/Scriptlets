@@ -30,9 +30,7 @@ const afterEach = () => {
 
 module(name, { beforeEach, afterEach });
 
-const isSupported = IS_PROXY_SUPPORTED;
-
-if (isSupported) {
+if (IS_PROXY_SUPPORTED) {
     test('Args matched, literal text passthrough', async (assert) => {
         const METHOD = 'GET';
         const URL = `${FETCH_OBJECTS_PATH}/test01.json`;

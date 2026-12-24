@@ -550,7 +550,6 @@ export const formatRunReport = (
         + `${failedTargets > 0 ? kleur.red(`${failedTargets} failed`) : '0 failed'}, `
         + `${report.pageCount} pages, concurrency ${report.concurrency}, ${
             formatDuration(report.durationMs)}`,
-        ...report.targets.map((target) => formatTargetReport(target, credentials)),
     ];
     if (report.error) {
         lines.push(kleur.red(`error: ${report.error}`));

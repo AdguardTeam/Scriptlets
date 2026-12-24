@@ -75,9 +75,7 @@ const sendAndWaitForLoad = (xhr) => {
     return loaded;
 };
 
-const isSupported = IS_PROXY_SUPPORTED;
-
-if (isSupported) {
+if (IS_PROXY_SUPPORTED) {
     test('Checking if alias name works', (assert) => {
         const adgParams = {
             name,

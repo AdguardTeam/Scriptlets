@@ -550,8 +550,26 @@ describe('BrowserStack results', () => {
             durationMs: 100,
             pages,
             summary: buildTargetSummary(pages),
-            error: null,
+            error: status === STATUS.PASSED || status === STATUS.SKIPPED
+                ? null
+                : `Target ${BROWSERSTACK_TARGETS[targetIndex].id} ${status}`,
         });
+        const makeErrorPage = (fileName: string, status: Status): PageResult => {
+            if (status === STATUS.FAILED) {
+                return createPage(fileName, status, {
+                    modules: [createModule('module', STATUS.FAILED)],
+                    tests: { test: createTest('test', STATUS.FAILED) },
+                    summary: { passed: 0, failed: 1, skipped: 0 },
+                    error: `Page ${fileName} failed: test "test" (failed)`,
+                });
+            }
+            return createPage(fileName, status, {
+                modules: [],
+                tests: {},
+                summary: { passed: 0, failed: 0, skipped: 0 },
+                error: status === STATUS.NOT_RUN ? null : `${status} failure`,
+            });
+        };
         const passedTarget = makeTarget(0, STATUS.PASSED, [
             createPage('passed.html', STATUS.PASSED),
         ]);
@@ -570,13 +588,13 @@ describe('BrowserStack results', () => {
         const errorTargets = errorStatuses.map((status, index) => makeTarget(
             index + 2,
             status,
-            [createPage(`${status}.html`, status)],
+            [makeErrorPage(`${status}.html`, status)],
         ));
         const targets = [passedTarget, skippedTarget, ...errorTargets];
         const report: RunReport = {
             mode: RUN_MODE.FULL,
             durationMs: 1000,
-            pageCount: 1,
+            pageCount: targets.reduce((count, target) => count + target.pages.length, 0),
             concurrency: 1,
             targets,
             summary: buildRunSummary(targets),
@@ -585,9 +603,12 @@ describe('BrowserStack results', () => {
         const previousKleurEnabled = kleur.enabled;
         kleur.enabled = false;
         try {
-            const summary = formatRunReport(report, credentials).split('\n')[0];
+            const runText = formatRunReport(report, credentials);
+            const summary = runText.split('\n')[0];
             expect(summary).toContain('1 passed, 1 skipped, 4 failed,');
             expect(summary).not.toContain('5 failed');
+            expect(runText).not.toContain('passed.html');
+            expect(runText).not.toContain('failed.html');
 
             const skipped = formatTargetReport(skippedTarget, credentials);
             expect(skipped).toContain('firefox-latest skipped');
@@ -602,6 +623,12 @@ describe('BrowserStack results', () => {
 
             const failedWithSkippedTest = makeTarget(2, STATUS.FAILED, [
                 createPage('failed-with-skip.html', STATUS.FAILED, {
+                    modules: [createModule('module', STATUS.FAILED)],
+                    tests: {
+                        test: createTest('test', STATUS.FAILED),
+                        skipped: createSkippedTest('skipped test', 'not supported'),
+                    },
+                    summary: { passed: 0, failed: 1, skipped: 1 },
                     skipReason: 'not supported',
                     error: 'failed',
                 }),
