@@ -98,10 +98,7 @@ export const isBrowserStackSessionBusyError = (candidate: unknown): boolean => {
  * @returns Delay in milliseconds.
  */
 export const getRetryDelayMs = (candidate: unknown, attempt: number): number => {
-    const primaryError = candidate instanceof AggregateError && candidate.errors.length > 0
-        ? candidate.errors[0]
-        : candidate;
-    if (!isBrowserStackSessionBusyError(primaryError)) {
+    if (!isBrowserStackSessionBusyError(candidate)) {
         return 0;
     }
     return SESSION_BUSY_RETRY_DELAY_MS * attempt;
@@ -128,8 +125,7 @@ const RETRYABLE_CODES = new Set([
  */
 export const isRetryableBrowserStackError = (candidate: unknown): boolean => {
     if (candidate instanceof AggregateError) {
-        return candidate.errors.length > 0
-            && isRetryableBrowserStackError(candidate.errors[0]);
+        return isRetryableBrowserStackError(candidate.errors[0]);
     }
     if (
         candidate instanceof error.TimeoutError
@@ -155,7 +151,13 @@ export const isRetryableBrowserStackError = (candidate: unknown): boolean => {
         if (typeof code === 'string' && RETRYABLE_CODES.has(code)) {
             return true;
         }
-        if (typeof message === 'string' && message.includes('socket hang up')) {
+        if (
+            typeof message === 'string'
+            && (
+                RETRYABLE_CODES.has(message.split(' ')[0])
+                || message.includes('socket hang up')
+            )
+        ) {
             return true;
         }
     }

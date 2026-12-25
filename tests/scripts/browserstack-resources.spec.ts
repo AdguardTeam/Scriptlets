@@ -940,6 +940,75 @@ describe('BrowserStack resources', () => {
         expect(fakeDriver.quit).toHaveBeenCalledTimes(1);
     });
 
+    it('waits in cleanup for a quit started by close', async () => {
+        let resolveQuit: () => void = () => undefined;
+        const quit = vi.fn(() => new Promise<void>((resolve) => {
+            resolveQuit = resolve;
+        }));
+        const fakeDriver = { quit } as unknown as WebDriver;
+        vi.spyOn(Builder.prototype, 'build').mockResolvedValue(
+            fakeDriver as unknown as ThenableWebDriver,
+        );
+        const resources = createResources();
+        const factory = createDriverFactory(
+            credentials,
+            'scriptlets-shared-quit',
+            'Scriptlets smoke shared quit',
+            resources,
+        );
+        const session = await factory(BROWSERSTACK_TARGETS[0]);
+        const closePromise = session.close();
+        expect(quit).toHaveBeenCalledTimes(1);
+
+        let cleanupSettled = false;
+        const cleanupPromise = cleanupResources(resources).then(() => {
+            cleanupSettled = true;
+        });
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(cleanupSettled).toBe(false);
+
+        resolveQuit();
+        await Promise.all([closePromise, cleanupPromise]);
+        expect(cleanupSettled).toBe(true);
+        expect(quit).toHaveBeenCalledTimes(1);
+        expect(resources.activeDrivers.has(fakeDriver)).toBe(false);
+    });
+
+    it('shares a quit started by cleanup with close', async () => {
+        let resolveQuit: () => void = () => undefined;
+        const quit = vi.fn(() => new Promise<void>((resolve) => {
+            resolveQuit = resolve;
+        }));
+        const fakeDriver = { quit } as unknown as WebDriver;
+        vi.spyOn(Builder.prototype, 'build').mockResolvedValue(
+            fakeDriver as unknown as ThenableWebDriver,
+        );
+        const resources = createResources();
+        const factory = createDriverFactory(
+            credentials,
+            'scriptlets-cleanup-quit',
+            'Scriptlets smoke cleanup quit',
+            resources,
+        );
+        const session = await factory(BROWSERSTACK_TARGETS[0]);
+        const cleanupPromise = cleanupResources(resources);
+        expect(quit).toHaveBeenCalledTimes(1);
+
+        let closeSettled = false;
+        const closePromise = session.close().then(() => {
+            closeSettled = true;
+        });
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(closeSettled).toBe(false);
+
+        resolveQuit();
+        await Promise.all([cleanupPromise, closePromise]);
+        expect(closeSettled).toBe(true);
+        expect(quit).toHaveBeenCalledTimes(1);
+    });
+
     it('reports a clear error when the BrowserStack session limit is busy', async () => {
         const build = vi.spyOn(Builder.prototype, 'build').mockRejectedValueOnce(
             new Error('All parallel tests are currently in use, including the queued tests.'),
@@ -971,14 +1040,12 @@ describe('BrowserStack resources', () => {
         };
 
         const targetText = formatTargetReport(targetReport, credentials);
-        const runText = formatRunReport(runReport, credentials);
+        const runText = formatRunReport(runReport);
         expect(targetText).not.toContain(credentials.user);
         expect(targetText).not.toContain(credentials.key);
         expect(targetText).toContain('[REDACTED]');
         expect(targetText).toContain(targetReport.target.id);
         expect(targetText).toContain('helpers-noop.html');
-        expect(runText).not.toContain(credentials.user);
-        expect(runText).not.toContain(credentials.key);
         expect(runText).toContain('BrowserStack smoke run');
         expect(runText).not.toContain(targetReport.target.id);
 

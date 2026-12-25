@@ -1084,9 +1084,9 @@ test('Data.retrieveDataFromRemoteSource() returns as the engine when its request
     assert.strictEqual(Data.retrieveDataFromRemoteSource([], failing), undefined, 'error is caught at once');
 });
 
-const shadowArgumentsTestName = 'Core.runWhenElementPresent(), runWhenConditionTrue() and '
+const argumentsTestName = 'Core.runWhenElementPresent(), runWhenConditionTrue() and '
     + 'runWhenShadowRootElementPresent() handle invalid and valid arguments';
-test(shadowArgumentsTestName, async (assert) => {
+test(argumentsTestName, async (assert) => {
     runRedirect();
     const { Core } = window.Kameleoon.API;
     const NativeObserver = window.MutationObserver;
@@ -1115,11 +1115,21 @@ test(shadowArgumentsTestName, async (assert) => {
         assert.strictEqual(observers, 0, 'no observer');
         assert.strictEqual(intervals, 0, 'no polling');
 
+        // valid arguments call the condition callback at once
+        let conditionCalls = 0;
+        Core.runWhenConditionTrue(() => true, () => {
+            conditionCalls += 1;
+        });
+        assert.strictEqual(conditionCalls, 1, 'callback of a valid condition is called');
+
         // a valid selector which matches nothing yet is watched
         Core.runWhenElementPresent('.not-there-yet', () => {});
         assert.strictEqual(observers, 1, 'observer for a valid selector');
         Core.runWhenElementPresent('.not-there-yet', () => {}, 100);
         assert.strictEqual(intervals, 1, 'polling for a valid selector');
+        Core.runWhenShadowRootElementPresent('.not-there-yet', 'span', () => {});
+        assert.strictEqual(observers, 1, 'no observer for a valid shadow root watcher');
+        assert.strictEqual(intervals, 2, 'polling for valid shadow root selectors');
     } finally {
         window.MutationObserver = NativeObserver;
         window.setInterval = nativeSetInterval;

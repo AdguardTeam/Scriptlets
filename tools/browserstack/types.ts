@@ -131,10 +131,10 @@ export interface RunReport {
     targets: TargetReport[];
     summary: RunSummary;
     /**
-     * Run-level error which happened outside target results, e.g. server or
-     * tunnel startup failure, cleanup failure, or an expired watchdog. When
-     * several occur, they are combined in an AggregateError. Missing or null
-     * when the run had no such error.
+     * Run-level error message which happened outside target results, e.g.
+     * server or tunnel startup failure, cleanup failure, or an expired
+     * watchdog. When several occur, this is the combined message of the
+     * errors. Missing or null when the run had no such error.
      */
     error?: string | null;
 }

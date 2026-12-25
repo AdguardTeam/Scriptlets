@@ -85,11 +85,14 @@ const callback = async (assert) => {
         const url = new URL(`./styles.css?record-page-effects=${Date.now()}`, window.location.href).href;
         // A native Image produces a resource timing entry also where fetch() does not.
         const image = new NativeImage();
-        image.src = url;
+        await new Promise((resolve) => {
+            image.onload = resolve;
+            image.onerror = resolve;
+            image.src = url;
+        });
         let records = recorder.getRecords();
-        // the entry of the resource timing may be added after the load starts
+        // the entry of the resource timing may be added after the load event
         for (let i = 0; i < 50 && records.length === 0; i += 1) {
-            // eslint-disable-next-line no-await-in-loop
             await new Promise((resolve) => {
                 setTimeout(resolve, 10);
             });

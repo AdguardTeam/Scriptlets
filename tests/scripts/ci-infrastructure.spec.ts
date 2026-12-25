@@ -5,6 +5,12 @@ import path from 'node:path';
 import yaml from 'js-yaml';
 import { describe, expect, it } from 'vitest';
 
+import {
+    INITIAL_FULL_WATCHDOG_MINUTES,
+    JOB_SETUP_MINUTES,
+    MAX_WATCHDOG_MINUTES,
+    SMOKE_TEST_FILE,
+} from '../../tools/browserstack/config';
 import { RUN_MODE, STATUS } from '../../tools/browserstack/constants';
 import {
     type PageResult,
@@ -28,15 +34,12 @@ interface CiWorkflow {
 
 type SamplePage = Pick<PageResult, 'fileName' | 'status' | 'error'>;
 
-type TargetFields = 'target' | 'status' | 'actualBrowserVersion' | 'durationMs' | 'sessionIds' | 'pages' | 'error';
+type SampleTarget =
+    Pick<TargetReport, 'target' | 'status' | 'actualBrowserVersion' | 'durationMs' | 'sessionIds' | 'error'> & {
+        pages: SamplePage[];
+    };
 
-type SampleTarget = Omit<Pick<TargetReport, TargetFields>, 'pages'> & {
-    pages: SamplePage[];
-};
-
-type RunFields = 'mode' | 'error' | 'pageCount' | 'targets';
-
-type SampleReport = Omit<Pick<RunReport, RunFields>, 'targets'> & {
+type SampleReport = Pick<RunReport, 'mode' | 'error' | 'pageCount'> & {
     targets: SampleTarget[];
     'watchdog-minutes'?: unknown;
     'job-timeout-minutes'?: unknown;
@@ -128,7 +131,7 @@ const makePage = (
 const makeTarget = (
     id: string,
     status: Status = STATUS.PASSED,
-    pages: SamplePage[] = [makePage('helpers-noop.html', status)],
+    pages: SamplePage[] = [makePage(SMOKE_TEST_FILE, status)],
 ): SampleTarget => ({
     target: {
         id,
@@ -153,8 +156,8 @@ const makeSmokeReport = (): SampleReport => ({
         { length: 8 },
         (_, index) => makeTarget(`target-${index}`),
     ),
-    'watchdog-minutes': 180,
-    'job-timeout-minutes': 210,
+    'watchdog-minutes': INITIAL_FULL_WATCHDOG_MINUTES,
+    'job-timeout-minutes': INITIAL_FULL_WATCHDOG_MINUTES + JOB_SETUP_MINUTES,
 });
 
 const makeFullReport = (): SampleReport => ({
@@ -164,7 +167,7 @@ const makeFullReport = (): SampleReport => ({
     targets: Array.from({ length: 8 }, (_, index) => {
         const status = index === 7 ? STATUS.SKIPPED : STATUS.PASSED;
         return makeTarget(`target-${index}`, status, [
-            makePage('helpers-noop.html', status),
+            makePage(SMOKE_TEST_FILE, status),
             makePage('a.html', status),
         ]);
     }),
@@ -182,6 +185,45 @@ const forbiddenStatuses: Status[] = [
     STATUS.NOT_RUN,
 ];
 
+const makeCommonRejectCases = (): RejectCase[] => [
+    {
+        name: 'run error is set',
+        mutate: (report) => {
+            report.error = 'cleanup failed';
+        },
+    },
+    {
+        name: 'target count is not eight',
+        mutate: (report) => {
+            report.targets.pop();
+        },
+    },
+    {
+        name: 'actualBrowserVersion is missing',
+        mutate: (report) => {
+            report.targets[0].actualBrowserVersion = null;
+        },
+    },
+    {
+        name: 'durationMs is not positive',
+        mutate: (report) => {
+            report.targets[0].durationMs = 0;
+        },
+    },
+    {
+        name: 'sessionIds is empty',
+        mutate: (report) => {
+            report.targets[0].sessionIds = [];
+        },
+    },
+    {
+        name: 'target error is set',
+        mutate: (report) => {
+            report.targets[0].error = 'target failed';
+        },
+    },
+];
+
 const makeFullRejectCases = (): RejectCase[] => {
     const cases: RejectCase[] = [
         {
@@ -190,12 +232,7 @@ const makeFullRejectCases = (): RejectCase[] => {
                 report.mode = RUN_MODE.SMOKE;
             },
         },
-        {
-            name: 'run error is set',
-            mutate: (report) => {
-                report.error = 'cleanup failed';
-            },
-        },
+        ...makeCommonRejectCases(),
         {
             name: 'pageCount is zero',
             mutate: (report) => {
@@ -209,36 +246,6 @@ const makeFullRejectCases = (): RejectCase[] => {
             name: 'pageCount does not match pages',
             mutate: (report) => {
                 report.pageCount = 3;
-            },
-        },
-        {
-            name: 'target count is not eight',
-            mutate: (report) => {
-                report.targets.pop();
-            },
-        },
-        {
-            name: 'actualBrowserVersion is missing',
-            mutate: (report) => {
-                report.targets[0].actualBrowserVersion = null;
-            },
-        },
-        {
-            name: 'durationMs is not positive',
-            mutate: (report) => {
-                report.targets[0].durationMs = 0;
-            },
-        },
-        {
-            name: 'sessionIds is empty',
-            mutate: (report) => {
-                report.targets[0].sessionIds = [];
-            },
-        },
-        {
-            name: 'target error is set',
-            mutate: (report) => {
-                report.targets[0].error = 'target failed';
             },
         },
         {
@@ -273,12 +280,7 @@ const makeSmokeRejectCases = (): RejectCase[] => {
                 report.mode = RUN_MODE.FULL;
             },
         },
-        {
-            name: 'run error is set',
-            mutate: (report) => {
-                report.error = 'cleanup failed';
-            },
-        },
+        ...makeCommonRejectCases(),
         {
             name: 'pageCount is zero',
             mutate: (report) => {
@@ -286,33 +288,9 @@ const makeSmokeRejectCases = (): RejectCase[] => {
             },
         },
         {
-            name: 'target count is not eight',
+            name: 'pageCount is not one',
             mutate: (report) => {
-                report.targets.pop();
-            },
-        },
-        {
-            name: 'actualBrowserVersion is missing',
-            mutate: (report) => {
-                report.targets[0].actualBrowserVersion = null;
-            },
-        },
-        {
-            name: 'durationMs is not positive',
-            mutate: (report) => {
-                report.targets[0].durationMs = 0;
-            },
-        },
-        {
-            name: 'sessionIds is empty',
-            mutate: (report) => {
-                report.targets[0].sessionIds = [];
-            },
-        },
-        {
-            name: 'target error is set',
-            mutate: (report) => {
-                report.targets[0].error = 'target failed';
+                report.pageCount = 2;
             },
         },
         {
@@ -342,42 +320,32 @@ const makeSmokeRejectCases = (): RejectCase[] => {
         {
             name: 'watchdog-minutes is not a number',
             mutate: (report) => {
-                report['watchdog-minutes'] = '180';
+                report['watchdog-minutes'] = String(INITIAL_FULL_WATCHDOG_MINUTES);
             },
         },
         {
             name: 'watchdog-minutes is below one',
             mutate: (report) => {
                 report['watchdog-minutes'] = 0;
+                report['job-timeout-minutes'] = JOB_SETUP_MINUTES;
             },
         },
         {
-            name: 'watchdog-minutes is above 330',
+            name: `watchdog-minutes is above ${MAX_WATCHDOG_MINUTES}`,
             mutate: (report) => {
-                report['watchdog-minutes'] = 331;
-            },
-        },
-        {
-            name: 'job-timeout-minutes is not a number',
-            mutate: (report) => {
-                report['job-timeout-minutes'] = '210';
+                report['watchdog-minutes'] = MAX_WATCHDOG_MINUTES + 1;
+                report['job-timeout-minutes'] = MAX_WATCHDOG_MINUTES + 1 + JOB_SETUP_MINUTES;
             },
         },
         {
             name: 'job-timeout-minutes is not watchdog plus 30',
             mutate: (report) => {
-                report['job-timeout-minutes'] = 211;
-            },
-        },
-        {
-            name: 'job-timeout-minutes is above 360',
-            mutate: (report) => {
-                report['watchdog-minutes'] = 330;
-                report['job-timeout-minutes'] = 361;
+                report['job-timeout-minutes'] = INITIAL_FULL_WATCHDOG_MINUTES
+                    + JOB_SETUP_MINUTES + 1;
             },
         },
     ];
-    const smokeStatuses: Status[] = [STATUS.FAILED, STATUS.SKIPPED, ...forbiddenStatuses];
+    const smokeStatuses: Status[] = [STATUS.SKIPPED, ...forbiddenStatuses];
     smokeStatuses.forEach((status) => {
         cases.push({
             name: `target status is ${status}`,
@@ -466,8 +434,8 @@ describe('CI Docker infrastructure', () => {
         expect(jqAccepts('verify-full.jq', makeFullReport())).toBe(true);
 
         const smokeBoundary = makeSmokeReport();
-        smokeBoundary['watchdog-minutes'] = 330;
-        smokeBoundary['job-timeout-minutes'] = 360;
+        smokeBoundary['watchdog-minutes'] = MAX_WATCHDOG_MINUTES;
+        smokeBoundary['job-timeout-minutes'] = MAX_WATCHDOG_MINUTES + JOB_SETUP_MINUTES;
         expect(jqAccepts('verify-smoke.jq', smokeBoundary)).toBe(true);
 
         const mixedFull = makeFullReport();
@@ -477,7 +445,7 @@ describe('CI Docker infrastructure', () => {
         const allSkipped = makeFullReport();
         allSkipped.targets = allSkipped.targets.map((_, index) => (
             makeTarget(`target-${index}`, STATUS.SKIPPED, [
-                makePage('helpers-noop.html', STATUS.SKIPPED),
+                makePage(SMOKE_TEST_FILE, STATUS.SKIPPED),
                 makePage('a.html', STATUS.SKIPPED),
             ])
         ));
@@ -516,8 +484,9 @@ describe('CI Docker infrastructure', () => {
         expect(fullDiagnostics).toContain('targets: 1 failed of 8');
         expect(fullDiagnostics).toContain('target target-0: failed target failed');
         expect(fullDiagnostics).toContain(
-            'target target-0 page helpers-noop.html: failed page failed',
+            `target target-0 page ${SMOKE_TEST_FILE}: failed page failed`,
         );
+        expect(fullDiagnostics).not.toContain('target target-7');
 
         const smokeReport = makeSmokeReport();
         smokeReport.error = 'smoke cleanup failed';
@@ -541,11 +510,15 @@ describe('CI Docker infrastructure', () => {
             makeSmokeReport(),
         );
         expect(smokeGood.status, smokeGood.output).toBe(0);
-        expect(smokeGood.githubOutput).toContain('watchdog-minutes=180');
-        expect(smokeGood.githubOutput).toContain('job-timeout-minutes=210');
+        expect(smokeGood.githubOutput).toContain(
+            `watchdog-minutes=${INITIAL_FULL_WATCHDOG_MINUTES}`,
+        );
+        expect(smokeGood.githubOutput).toContain(
+            `job-timeout-minutes=${INITIAL_FULL_WATCHDOG_MINUTES + JOB_SETUP_MINUTES}`,
+        );
 
         const badSmoke = makeSmokeReport();
-        badSmoke.targets[0].status = STATUS.FAILED;
+        badSmoke.targets[0].status = STATUS.SKIPPED;
         const smokeBad = runVerifyStep(
             'browserstack-smoke',
             'Verify BrowserStack smoke report',
@@ -555,7 +528,7 @@ describe('CI Docker infrastructure', () => {
         );
         expect(smokeBad.status).not.toBe(0);
         expect(smokeBad.output).toContain('::error::BrowserStack smoke run failed');
-        expect(smokeBad.output).toContain('target target-0: failed');
+        expect(smokeBad.output).toContain('target target-0: skipped');
 
         const fullGood = runVerifyStep(
             'browserstack',
@@ -578,6 +551,7 @@ describe('CI Docker infrastructure', () => {
         expect(fullBad.status).not.toBe(0);
         expect(fullBad.output).toContain('::error::BrowserStack full run failed');
         expect(fullBad.output).toContain('target target-0 page a.html: failed');
+        expect(fullBad.output).not.toContain('target target-7');
     });
 
     it('serializes all Docker-building CI jobs in one concurrency group', () => {

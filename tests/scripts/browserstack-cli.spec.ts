@@ -201,6 +201,20 @@ const createRunTargetsMock = (
 
 const defaultRunTargets = createRunTargetsMock(STATUS.PASSED, 10);
 
+const captureWatchdogCallback = (): (() => Promise<void> | void) => {
+    let onTimeout: (() => Promise<void> | void) | null = null;
+    vi.mocked(startWatchdog).mockImplementationOnce((_minutes, callback) => {
+        onTimeout = callback;
+        return vi.fn();
+    });
+    return () => {
+        if (!onTimeout) {
+            throw new Error('BrowserStack watchdog was not started');
+        }
+        return onTimeout();
+    };
+};
+
 beforeEach(() => {
     vi.mocked(dotenv.config).mockClear();
     delete process.env.GITHUB_ACTIONS;
@@ -741,7 +755,6 @@ describe('BrowserStack smoke CLI', () => {
         })).rejects.toThrow(/Full-only mode requires --watchdog-minutes/);
 
         for (const watchdogMinutes of [0, -1, 1.5, 331]) {
-            // eslint-disable-next-line no-await-in-loop
             await expect(executeRun({
                 mode: RUN_MODE.FULL,
                 concurrency: 1,
@@ -867,20 +880,11 @@ describe('BrowserStack smoke CLI', () => {
     it('prints a result for every completed target before failing the run', async () => {
         const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
         let logsBeforeRunTargetsEnded = '';
-        vi.mocked(runTargets).mockImplementationOnce(async (
-            targets,
-            files,
-            _baseUrl,
-            _createDriver,
-            _concurrency,
-            onTargetResult,
-        ) => {
-            const reports = targets.map((target, index) => makeTargetReport(
-                target,
-                index === targets.length - 1 ? STATUS.FAILED : STATUS.PASSED,
-                files,
-            ));
-            reports.forEach((report) => onTargetResult(report));
+        const runTargetsMock = createRunTargetsMock(
+            (index, targets) => (index === targets.length - 1 ? STATUS.FAILED : STATUS.PASSED),
+        );
+        vi.mocked(runTargets).mockImplementationOnce(async (...args) => {
+            const reports = await runTargetsMock(...args);
             logsBeforeRunTargetsEnded = log.mock.calls.flat().join('\n');
             return reports;
         });
@@ -961,6 +965,42 @@ describe('BrowserStack smoke CLI', () => {
         expect(parsed.error).toBeUndefined();
     });
 
+    it('does not repeat the primary error when cleanup rejects with it in an AggregateError', async () => {
+        vi.spyOn(console, 'log').mockImplementation(() => undefined);
+        vi.mocked(runTargets).mockImplementation(createRunTargetsMock(STATUS.FAILED));
+        const cleanupError = new Error('cleanup side failure');
+        vi.mocked(cleanupResources).mockImplementationOnce(async (_resources, primaryError) => {
+            throw new AggregateError(
+                [primaryError, cleanupError],
+                'BrowserStack cleanup failed',
+            );
+        });
+        const outputDir = makeTempDir();
+
+        let caught: unknown;
+        try {
+            await executeRun({
+                mode: RUN_MODE.SMOKE,
+                concurrency: 1,
+                outputDir,
+            });
+        } catch (error) {
+            caught = error;
+        }
+
+        expect(caught).toBeInstanceOf(AggregateError);
+        const aggregate = caught as AggregateError;
+        expect(aggregate.errors).toHaveLength(2);
+        expect((aggregate.errors[0] as Error).message).toMatch(/BrowserStack run failed/);
+        expect(aggregate.errors[1]).toBe(cleanupError);
+        expect(aggregate.message).toBe('BrowserStack cleanup failed');
+        const parsed = JSON.parse(
+            fs.readFileSync(path.join(outputDir, SMOKE_REPORT_FILE), 'utf8'),
+        );
+        expect(parsed.error.match(/BrowserStack run failed/g)).toHaveLength(1);
+        expect(parsed.error).toMatch(/cleanup side failure/);
+    });
+
     it('writes a failed smoke report again when cleanup fails with another error', async () => {
         vi.spyOn(console, 'log').mockImplementation(() => undefined);
         vi.mocked(runTargets).mockImplementation(createRunTargetsMock(STATUS.FAILED));
@@ -1022,21 +1062,15 @@ describe('BrowserStack smoke CLI', () => {
 
     it('saves the watchdog error when it expires during cleanup', async () => {
         vi.spyOn(console, 'log').mockImplementation(() => undefined);
-        let onTimeout: (() => Promise<void> | void) | null = null;
-        vi.mocked(startWatchdog).mockImplementationOnce((_minutes, callback) => {
-            onTimeout = callback;
-            return vi.fn();
-        });
+        const onTimeout = captureWatchdogCallback();
         let resolveCleanup: () => void = () => undefined;
         const pendingCleanup = new Promise<void>((resolve) => {
             resolveCleanup = resolve;
         });
         vi.mocked(cleanupResources).mockImplementationOnce(() => {
-            if (onTimeout) {
-                Promise.resolve(onTimeout()).then(() => {
-                    resolveCleanup();
-                });
-            }
+            Promise.resolve(onTimeout()).then(() => {
+                resolveCleanup();
+            });
             return pendingCleanup;
         });
         const outputDir = makeTempDir();
@@ -1056,22 +1090,16 @@ describe('BrowserStack smoke CLI', () => {
 
     it('keeps the watchdog and cleanup errors when cleanup fails with allow failures', async () => {
         vi.spyOn(console, 'log').mockImplementation(() => undefined);
-        let onTimeout: (() => Promise<void> | void) | null = null;
-        vi.mocked(startWatchdog).mockImplementationOnce((_minutes, callback) => {
-            onTimeout = callback;
-            return vi.fn();
-        });
+        const onTimeout = captureWatchdogCallback();
         let rejectCleanup: (error: Error) => void = () => undefined;
         const pendingCleanup = new Promise<void>((_resolve, reject) => {
             rejectCleanup = reject;
         });
         const cleanupError = new Error('cleanup failed during watchdog');
         vi.mocked(cleanupResources).mockImplementationOnce(() => {
-            if (onTimeout) {
-                Promise.resolve(onTimeout()).then(() => {
-                    rejectCleanup(cleanupError);
-                });
-            }
+            Promise.resolve(onTimeout()).then(() => {
+                rejectCleanup(cleanupError);
+            });
             return pendingCleanup;
         });
         const outputDir = makeTempDir();
@@ -1094,16 +1122,10 @@ describe('BrowserStack smoke CLI', () => {
 
     it('keeps the watchdog and primary errors when cleanup succeeds', async () => {
         vi.spyOn(console, 'log').mockImplementation(() => undefined);
-        let onTimeout: (() => Promise<void> | void) | null = null;
-        vi.mocked(startWatchdog).mockImplementationOnce((_minutes, callback) => {
-            onTimeout = callback;
-            return vi.fn();
-        });
+        const onTimeout = captureWatchdogCallback();
         vi.mocked(runTargets).mockImplementation(createRunTargetsMock(STATUS.FAILED));
         vi.mocked(cleanupResources).mockImplementationOnce(async () => {
-            if (onTimeout) {
-                await onTimeout();
-            }
+            await onTimeout();
         });
         const outputDir = makeTempDir();
 
@@ -1330,7 +1352,6 @@ describe('BrowserStack CLI arguments', () => {
         for (const [argv, expected] of cases) {
             process.exitCode = undefined;
             logError.mockClear();
-            // eslint-disable-next-line no-await-in-loop
             await main(argv);
             expect(process.exitCode).toBe(1);
             expect(logError.mock.calls.flat().join('\n')).toMatch(expected);

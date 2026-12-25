@@ -1,6 +1,6 @@
 (.mode == "smoke")
 and (.error == null)
-and (.pageCount > 0)
+and (.pageCount == 1)
 and ((.targets | length) == 8)
 and all(.targets[];
   (.status == "passed")
@@ -16,6 +16,4 @@ and all(.targets[];
 and ((."watchdog-minutes" | type) == "number")
 and (."watchdog-minutes" >= 1)
 and (."watchdog-minutes" <= 330)
-and ((."job-timeout-minutes" | type) == "number")
 and (."job-timeout-minutes" == (."watchdog-minutes" + 30))
-and (."job-timeout-minutes" <= 360)

@@ -279,9 +279,7 @@ export const executeRun = async (options: RunOptions): Promise<RunReport | null>
     const localIdentifier = `scriptlets-${runId}`;
     let hardExitTimer: NodeJS.Timeout | null = null;
     let removeSignalHandlers: (() => void) | null = null;
-    let watchdogTriggered = false;
     let watchdogError: Error | null = null;
-    let watchdogExpiredMessage = 'BrowserStack watchdog expired';
     let watchdogCancel: (() => void) | null = null;
     let runError: unknown;
     let report: RunReport | null = null;
@@ -298,11 +296,10 @@ export const executeRun = async (options: RunOptions): Promise<RunReport | null>
     const armWatchdog = (minutes: number): void => {
         stopWatchdogTimer();
         watchdogCancel = startWatchdog(minutes * 60 * 1000, async () => {
-            watchdogTriggered = true;
-            watchdogExpiredMessage = `BrowserStack watchdog expired after ${minutes} minutes`;
-            watchdogError = new Error(watchdogExpiredMessage);
+            const watchdogMessage = `BrowserStack watchdog expired after ${minutes} minutes`;
+            watchdogError = new Error(watchdogMessage);
             process.exitCode = 1;
-            console.log(watchdogExpiredMessage);
+            console.log(watchdogMessage);
             requestShutdown(resources);
             hardExitTimer = setTimeout(() => {
                 process.exit(1);
@@ -365,7 +362,7 @@ export const executeRun = async (options: RunOptions): Promise<RunReport | null>
                 summary: buildRunSummary(results),
             };
             report = phaseReport;
-            console.log(formatRunReport(phaseReport, credentials));
+            console.log(formatRunReport(phaseReport));
             let passed = true;
             let assertionError: unknown = null;
             try {
@@ -452,50 +449,14 @@ export const executeRun = async (options: RunOptions): Promise<RunReport | null>
         }
     }
 
-    const watchdogFailure = watchdogTriggered ? watchdogError : null;
-    const primaryErrors: unknown[] = [];
-    if (primaryError !== undefined) {
-        primaryErrors.push(primaryError);
-    }
-    if (watchdogFailure !== null) {
-        primaryErrors.push(watchdogFailure);
-    }
+    const errors: unknown[] = [primaryError, watchdogError].filter(Boolean);
     if (cleanupFailed) {
-        const cleanupEntries = cleanupError instanceof AggregateError
-            ? cleanupError.errors
-            : [cleanupError];
-        if (primaryErrors.length === 0) {
-            runError = cleanupError;
-        } else if (
-            cleanupError instanceof AggregateError
-            && primaryErrors.every((entry) => cleanupEntries.includes(entry))
-        ) {
-            const extra = primaryErrors.filter((entry) => !cleanupEntries.includes(entry));
-            runError = extra.length === 0
-                ? cleanupError
-                : new AggregateError([...cleanupEntries, ...extra], 'BrowserStack cleanup failed');
-        } else {
-            const entries = [...primaryErrors];
-            cleanupEntries.forEach((entry) => {
-                if (!entries.includes(entry)) {
-                    entries.push(entry);
-                }
-            });
-            if (entries.length === 1) {
-                const [onlyError] = entries;
-                runError = onlyError;
-            } else {
-                runError = new AggregateError(entries, 'BrowserStack cleanup failed');
-            }
-        }
-    } else if (primaryErrors.length === 1) {
-        const [onlyError] = primaryErrors;
-        runError = onlyError;
-    } else if (primaryErrors.length > 1) {
-        runError = new AggregateError(primaryErrors, 'BrowserStack run failed');
-    } else {
-        runError = undefined;
+        errors.push(...(cleanupError instanceof AggregateError ? cleanupError.errors : [cleanupError]));
     }
+    const uniqueErrors = [...new Set(errors)];
+    runError = uniqueErrors.length > 1
+        ? new AggregateError(uniqueErrors, `BrowserStack ${cleanupFailed ? 'cleanup' : 'run'} failed`)
+        : uniqueErrors[0];
 
     const failRunAfterReport = async (error: unknown): Promise<RunReport | null> => {
         if (!report) {
@@ -503,7 +464,7 @@ export const executeRun = async (options: RunOptions): Promise<RunReport | null>
         }
         const message = getErrorMessage(error);
         report.error = message;
-        if (options.allowFailures || cleanupFailed || watchdogFailure !== null) {
+        if (options.allowFailures || cleanupFailed || watchdogError !== null) {
             try {
                 await writeRunReport(report, options.outputDir, credentials, lastTimeouts);
             } catch (writeError) {

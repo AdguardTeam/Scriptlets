@@ -526,16 +526,12 @@ export const formatTargetReport = (
 };
 
 /**
- * Formats a complete run report for the CI log, redacting secrets.
+ * Formats the totals line of a run report for the CI log.
  *
  * @param report Run report.
- * @param credentials BrowserStack credentials to redact.
- * @returns Formatted run report.
+ * @returns Formatted totals line.
  */
-export const formatRunReport = (
-    report: RunReport,
-    credentials: BrowserStackCredentials,
-): string => {
+export const formatRunReport = (report: RunReport): string => {
     const { targets: targetSummary } = report.summary;
     const passedTargets = targetSummary.passed;
     const skippedTargets = targetSummary.skipped;
@@ -551,10 +547,7 @@ export const formatRunReport = (
         + `${report.pageCount} pages, concurrency ${report.concurrency}, ${
             formatDuration(report.durationMs)}`,
     ];
-    if (report.error) {
-        lines.push(kleur.red(`error: ${report.error}`));
-    }
-    return redactSecrets(lines.join('\n'), credentials);
+    return lines.join('\n');
 };
 
 /**

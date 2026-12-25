@@ -93,6 +93,25 @@ export const createCapabilities = (
     },
 });
 
+const driverQuitPromises = new WeakMap<WebDriver, Promise<void>>();
+
+/**
+ * Quits a driver once and returns the shared quit promise.
+ *
+ * @param driver Selenium driver.
+ * @returns Shared quit promise.
+ */
+const quitDriver = (driver: WebDriver): Promise<void> => {
+    let quitPromise = driverQuitPromises.get(driver);
+    if (!quitPromise) {
+        quitPromise = (async () => {
+            await driver.quit();
+        })();
+        driverQuitPromises.set(driver, quitPromise);
+    }
+    return quitPromise;
+};
+
 /**
  * Creates a driver factory which tracks active sessions and honors shutdown.
  *
@@ -140,16 +159,16 @@ export const createDriverFactory = (
         );
     }
     resources.activeDrivers.add(driver);
-    let closed = false;
+    let closePromise: Promise<void> | null = null;
     return {
         driver,
-        async close(): Promise<void> {
-            if (closed) {
-                return;
+        close(): Promise<void> {
+            if (!closePromise) {
+                closePromise = quitDriver(driver).finally(() => {
+                    resources.activeDrivers.delete(driver);
+                });
             }
-            closed = true;
-            resources.activeDrivers.delete(driver);
-            await driver.quit();
+            return closePromise;
         },
     };
 };
@@ -756,7 +775,7 @@ export const cleanupResources = (
         const driversCleanup = (async () => {
             await Promise.all(drivers.map(async (driver) => {
                 try {
-                    await driver.quit();
+                    await quitDriver(driver);
                 } catch (caught) {
                     errors.push(caught);
                 }

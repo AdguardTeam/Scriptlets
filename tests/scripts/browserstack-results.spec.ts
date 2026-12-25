@@ -575,6 +575,8 @@ describe('BrowserStack results', () => {
         ]);
         const skippedTarget = makeTarget(1, STATUS.SKIPPED, [
             createPage('skipped.html', STATUS.SKIPPED, {
+                modules: [createModule('module', STATUS.SKIPPED)],
+                tests: { test: createSkippedTest('test', 'QUnit test skipped') },
                 summary: { passed: 0, failed: 0, skipped: 1 },
                 skipReason: 'QUnit test skipped',
             }),
@@ -594,7 +596,7 @@ describe('BrowserStack results', () => {
         const report: RunReport = {
             mode: RUN_MODE.FULL,
             durationMs: 1000,
-            pageCount: targets.reduce((count, target) => count + target.pages.length, 0),
+            pageCount: 1,
             concurrency: 1,
             targets,
             summary: buildRunSummary(targets),
@@ -603,7 +605,7 @@ describe('BrowserStack results', () => {
         const previousKleurEnabled = kleur.enabled;
         kleur.enabled = false;
         try {
-            const runText = formatRunReport(report, credentials);
+            const runText = formatRunReport(report);
             const summary = runText.split('\n')[0];
             expect(summary).toContain('1 passed, 1 skipped, 4 failed,');
             expect(summary).not.toContain('5 failed');

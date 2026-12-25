@@ -35,6 +35,7 @@ describe('BrowserStack scheduler', () => {
             Object.assign(new Error('operation timed out'), { code: 'ETIMEDOUT' }),
             Object.assign(new Error('dns failed'), { code: 'EAI_AGAIN' }),
             Object.assign(new Error('host not found'), { code: 'ENOTFOUND' }),
+            new Error('ECONNREFUSED connect ECONNREFUSED 127.0.0.1:9'),
             new Error('socket hang up'),
         ];
 
@@ -46,7 +47,6 @@ describe('BrowserStack scheduler', () => {
                 }
                 return 'ok';
             });
-            // eslint-disable-next-line no-await-in-loop
             await expect(withRetries(operation)).resolves.toBe('ok');
             expect(operation).toHaveBeenCalledTimes(2);
             expect(isRetryableBrowserStackError(failure)).toBe(true);
@@ -141,7 +141,6 @@ describe('BrowserStack scheduler', () => {
             const operation = vi.fn(async () => {
                 throw failure;
             });
-            // eslint-disable-next-line no-await-in-loop
             await expect(withRetries(operation)).rejects.toBe(failure);
             expect(operation).toHaveBeenCalledTimes(1);
             expect(isRetryableBrowserStackError(failure)).toBe(false);

@@ -208,6 +208,14 @@ const createFakeSession = (
     };
 };
 
+const createSessionsDriver = (sessions: DriverSession[]) => vi.fn(async () => {
+    const session = sessions.shift();
+    if (!session) {
+        throw new Error('unexpected attempt');
+    }
+    return session;
+});
+
 const target = BROWSERSTACK_TARGETS[0];
 
 describe('BrowserStack runner', () => {
@@ -489,14 +497,7 @@ describe('BrowserStack runner', () => {
         });
         const sessionOne = createFakeSession(fakeOne);
         const sessionTwo = createFakeSession(fakeTwo);
-        const sessions = [sessionOne, sessionTwo];
-        const createDriver = vi.fn(async () => {
-            const session = sessions.shift();
-            if (!session) {
-                throw new Error('unexpected attempt');
-            }
-            return session;
-        });
+        const createDriver = createSessionsDriver([sessionOne, sessionTwo]);
 
         const result = await runTarget(
             target,
@@ -560,14 +561,7 @@ describe('BrowserStack runner', () => {
         });
         const sessionOne = createFakeSession(fakeOne);
         const sessionTwo = createFakeSession(fakeTwo);
-        const sessions = [sessionOne, sessionTwo];
-        const createDriver = vi.fn(async () => {
-            const session = sessions.shift();
-            if (!session) {
-                throw new Error('unexpected attempt');
-            }
-            return session;
-        });
+        const createDriver = createSessionsDriver([sessionOne, sessionTwo]);
 
         const result = await runTarget(
             target,
@@ -627,14 +621,7 @@ describe('BrowserStack runner', () => {
         const fakeTwo = createFakeDriver({ sessionId: 'session-2' });
         const sessionOne = createFakeSession(fakeOne);
         const sessionTwo = createFakeSession(fakeTwo);
-        const sessions = [sessionOne, sessionTwo];
-        const createDriver = vi.fn(async () => {
-            const session = sessions.shift();
-            if (!session) {
-                throw new Error('unexpected attempt');
-            }
-            return session;
-        });
+        const createDriver = createSessionsDriver([sessionOne, sessionTwo]);
 
         const result = await runTarget(
             target,
@@ -1029,14 +1016,10 @@ describe('BrowserStack runner', () => {
             sessionId: 'session-2',
             readiness: (fileName) => !['c.html', 'd.html', 'e.html'].includes(fileName),
         });
-        const sessions = [createFakeSession(firstFake), createFakeSession(secondFake)];
-        const createDriver = vi.fn(async () => {
-            const next = sessions.shift();
-            if (!next) {
-                throw new Error('unexpected session');
-            }
-            return next;
-        });
+        const createDriver = createSessionsDriver([
+            createFakeSession(firstFake),
+            createFakeSession(secondFake),
+        ]);
 
         const result = await runTarget(
             target,
@@ -1059,6 +1042,47 @@ describe('BrowserStack runner', () => {
         ]);
         expect(secondFake.getCalls).toEqual(['http://127.0.0.1:1234/c.html']);
         expect(createDriver).toHaveBeenCalledTimes(2);
+    });
+
+    it('resets the consecutive timeout count after an evaluation error', async () => {
+        const fake = createFakeDriver({
+            readiness: (fileName) => !['a.html', 'b.html', 'd.html'].includes(fileName),
+            onReadReporter: (fileName) => {
+                if (fileName === 'c.html') {
+                    throw new error.JavascriptError('ReferenceError: abort');
+                }
+                return passedReporter();
+            },
+        });
+        const session = createFakeSession(fake);
+        const createDriver = vi.fn(async () => session);
+
+        const result = await runTarget(
+            target,
+            ['a.html', 'b.html', 'c.html', 'd.html', 'e.html'],
+            'http://127.0.0.1:1234',
+            createDriver,
+        );
+
+        expect(result.status).toBe(STATUS.TIMEOUT);
+        expect(result.attempts).toBe(1);
+        expect(result.error).not.toMatch(/stopped after/);
+        expect(result.pages.map((page) => page.status)).toEqual([
+            STATUS.TIMEOUT,
+            STATUS.TIMEOUT,
+            STATUS.FAILED,
+            STATUS.TIMEOUT,
+            STATUS.PASSED,
+        ]);
+        expect(fake.getCalls).toEqual([
+            'http://127.0.0.1:1234/a.html',
+            'http://127.0.0.1:1234/b.html',
+            'http://127.0.0.1:1234/c.html',
+            'http://127.0.0.1:1234/d.html',
+            'http://127.0.0.1:1234/e.html',
+        ]);
+        expect(createDriver).toHaveBeenCalledTimes(1);
+        expect(session.close).toHaveBeenCalledTimes(1);
     });
 
     it('marks all pages not-run and status not-run when session creation fails', async () => {
@@ -1218,6 +1242,7 @@ describe('BrowserStack runner', () => {
 
     it('marks an evaluate exception as a failed unreadable reporter and continues', async () => {
         const evaluateErrors = [
+            new error.JavascriptError('ReferenceError: abort'),
             new error.JavascriptError('Runtime.evaluate threw exception: ReferenceError: abort'),
             new Error('unknown error: Runtime.evaluate threw exception: ReferenceError: abort'),
             new Error('evaluate failed: poisoned global'),
@@ -1235,7 +1260,6 @@ describe('BrowserStack runner', () => {
             const session = createFakeSession(fake);
             const createDriver = vi.fn(async () => session);
 
-            // eslint-disable-next-line no-await-in-loop
             const result = await runTarget(
                 target,
                 ['a.html', 'b.html'],
@@ -1331,14 +1355,7 @@ describe('BrowserStack runner', () => {
         const firstSession = createFakeSession(firstFake);
         firstSession.close.mockRejectedValueOnce(new Error('quit failed'));
         const secondSession = createFakeSession(secondFake);
-        const sessions = [firstSession, secondSession];
-        const createDriver = vi.fn(async () => {
-            const next = sessions.shift();
-            if (!next) {
-                throw new Error('unexpected session');
-            }
-            return next;
-        });
+        const createDriver = createSessionsDriver([firstSession, secondSession]);
 
         const result = await runTarget(
             target,
@@ -1532,18 +1549,11 @@ describe('BrowserStack runner', () => {
         const lossFakeTwo = createFakeDriver({ sessionId: 'session-2' });
         const lossSessionOne = createFakeSession(lossFakeOne);
         const lossSessionTwo = createFakeSession(lossFakeTwo);
-        const sessions = [lossSessionOne, lossSessionTwo];
         const lossResult = await runTarget(
             target,
             ['a.html'],
             'http://127.0.0.1:1234',
-            async () => {
-                const session = sessions.shift();
-                if (!session) {
-                    throw new Error('unexpected attempt');
-                }
-                return session;
-            },
+            createSessionsDriver([lossSessionOne, lossSessionTwo]),
         );
         expect(lossResult.status).toBe(STATUS.PASSED);
         expect(lossSessionOne.close).toHaveBeenCalledTimes(1);

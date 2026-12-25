@@ -208,7 +208,8 @@ const isEvaluationException = (caught: unknown): boolean => {
  * @param driver Selenium driver.
  * @param url Test page URL.
  * @returns Page result; malformed reporter data yields a failed page.
- * @throws When the page cannot be loaded or timed out.
+ * @throws When the page cannot be loaded, timed out, or breaks the
+ * evaluation of a script.
  */
 export const runPage = async (driver: WebDriver, url: string): Promise<PageResult> => {
     const fileName = getFileNameFromUrl(url);

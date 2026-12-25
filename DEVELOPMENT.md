@@ -135,13 +135,19 @@ secrets skip the run with a warning.
   Teardown errors after the pages finish or an empty test file list force the
   target status to `failed`. When an attempt error and a teardown error occur
   together, the target keeps the worst status of its pages and `target.error`
-  contains both errors. `target.error` is set only for non-accepted targets;
-  passed and skipped targets have `error: null`.
+  contains both errors. After a shutdown, `target.error` contains only the
+  shutdown error, also when `close()` failed. If an attempt is retried, the
+  teardown error of the failed attempt is not in the report or the log; only
+  the error of the last attempt is included when the target fails.
+  `target.error` is set only for non-accepted targets; passed and skipped
+  targets have `error: null`.
 - Failed, timed-out and skipped pages do not stop the target and are not
   retried. An infra error stops the remaining pages as `not-run`. The target
   retries from the first unfinished (`not-run` or `infra`) page only for a
-  retryable infra error: session creation or loss, connection, tunnel, or
-  session-busy errors. Other driver errors leave the `infra` and `not-run`
+  retryable infra error: session creation or loss, a connection error whose
+  `code` or first message word is `ECONNRESET`, `ECONNREFUSED`, `ETIMEDOUT`,
+  `EAI_AGAIN` or `ENOTFOUND`, a message with `socket hang up`, tunnel errors,
+  or session-busy errors. Other driver errors leave the `infra` and `not-run`
   pages without a retry. Retries keep finished pages and append session IDs.
 - After 3 consecutive page timeouts, the runner stops the target, leaves the
   remaining pages `not-run`, and sets the target error. This prevents a broken
