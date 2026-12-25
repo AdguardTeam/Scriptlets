@@ -16,6 +16,18 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ### Changed
 
+### Deprecated
+
+### Removed
+
+### Fixed
+
+### Security
+
+## [3.0.2] - 2026-12-25
+
+### Changed
+
 - `googletagservices-gpt` redirect resource and scriptlet set `googletag.enums` and `googletag._loaded_`,
   as pages detect the mock by them [#591].
 - `googletag.defineOutOfPageSlot()` of `googletagservices-gpt` redirect resource and scriptlet returns `null`
@@ -29,10 +41,6 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
   for sites which show the reward [#591].
 - `googletagservices-gpt` redirect resource and scriptlet keep the mock of an earlier run, e.g. of the scriptlet
   when the redirect resource runs later, so event listeners and slots of the page are not lost.
-
-### Deprecated
-
-### Removed
 
 ### Fixed
 
@@ -49,8 +57,6 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 ### Security
 
 - The “Click to load” button in `click2load.html` now opens only HTTP and HTTPS links.
-
-[#591]: https://github.com/AdguardTeam/Scriptlets/issues/591
 
 ## [3.0.1] - 2026-12-11
 
@@ -1536,7 +1542,8 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 [Trusted Types API]: https://developer.mozilla.org/docs/Web/API/Trusted_Types_API
 
-[Unreleased]: https://github.com/AdguardTeam/Scriptlets/compare/v3.0.1...HEAD
+[Unreleased]: https://github.com/AdguardTeam/Scriptlets/compare/v3.0.2...HEAD
+[3.0.2]: https://github.com/AdguardTeam/Scriptlets/compare/v3.0.1...v3.0.2
 [3.0.1]: https://github.com/AdguardTeam/Scriptlets/compare/v3.0.0...v3.0.1
 [3.0.0]: https://github.com/AdguardTeam/Scriptlets/compare/v2.6.0...v3.0.0
 [2.6.0]: https://github.com/AdguardTeam/Scriptlets/compare/v2.5.1...v2.6.0
@@ -1606,3 +1613,5 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 [#525]: https://github.com/AdguardTeam/Scriptlets/issues/525
 [#588]: https://github.com/AdguardTeam/Scriptlets/issues/588
+
+[#591]: https://github.com/AdguardTeam/Scriptlets/issues/591
